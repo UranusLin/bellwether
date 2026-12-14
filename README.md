@@ -73,56 +73,66 @@ The output of a run from a fresh clone on 2026-12-15, trimmed:
 
 ```text
 Setup
-  verifier Wasm        e295308ed72b448c432c9f16069aa71bdaf148f9e99d293217d632c0d49fce87 (3847 bytes, stellar contract build)
-  fee payer            GB5ANPR6XJEXZXISAQSSICNPX745DVRBEV46HWNWV6IQRBZL6HQG655S (new, funded by Friendbot)
+  verifier Wasm        8e1bbf7a9670771b603562887394dcc9a35e6a92f505192fc7022cfcd5e2408f (3859 bytes, stellar contract build)
+  fee payer            GDDG3GQ2KYCK5XFNUB6GUK6UNOJGUOWTHBSLKQ2ZPV6SKFUYXODFIZMF (new, funded by Friendbot)
   account Wasm         c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1 (OpenZeppelin stellar-accounts v0.8.0, on testnet)
   ed25519 verifier     CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4 (OpenZeppelin, existing instance, Wasm 60e8798d…)
-  ML-DSA verifier      CC3ML3SDOYUFV5ARCBHHKAMDU4OZE5YSIGQLCFVWKROFHKT7QBOLREBH (new instance of the Bellwether verifier)
+  ML-DSA verifier      CCZJMKS2UAHVE6SDQVUFZH5VCWUI7NP3BUOXGPIA43XOYEYAZTK5SG45 (new instance of the Bellwether verifier)
   ...
 
 Step 2. Add an ML-DSA-65 key to the live account in one transaction, signed by the ed25519 key
-  new rule 1 "ml-dsa-65": Default context, one signer External(CC3ML3SD…, 65 ‖ sha256(pk)), no policies
-  ok    tx 5d61e8cd1de45e06536b01ce0a5a75d39d059af6ec6d90b1d9fa85630663625b
-        https://stellar.expert/explorer/testnet/tx/5d61e8cd1de45e06536b01ce0a5a75d39d059af6ec6d90b1d9fa85630663625b
-        fee 724,893 stroops, of which rent 710,351; 1796 bytes
+  new rule 1 "ml-dsa-65": Default context, one signer External(CCZJMKS2…, 65 ‖ sha256(pk)), no policies
+  ok    tx fd61c22bf4af04c1b6ee83e1855b49dbcab45513f5582fdf0097fd08f56941e4
+        https://stellar.expert/explorer/testnet/tx/fd61c22bf4af04c1b6ee83e1855b49dbcab45513f5582fdf0097fd08f56941e4
+        fee 727,044 stroops, of which rent 712,502; 1796 bytes
   ok    refused as expected: the ML-DSA key cannot use the classical rule 0
         simulation failed with Error(Contract, #3002); nothing was sent
 
 Step 3. Pay 1 XLM out of the account with the ML-DSA key alone
   ok    refused as expected: a corrupted ML-DSA signature is rejected
         simulation failed with Error(Crypto, InvalidInput); nothing was sent
-  ok    tx 24b1af42635d3e8f659bc2895a2da5445e47798e402f2f1f436ab98531df15a4
-        https://stellar.expert/explorer/testnet/tx/24b1af42635d3e8f659bc2895a2da5445e47798e402f2f1f436ab98531df15a4
-        fee 540,370 stroops, of which rent 518,543; 6644 bytes
+  ok    tx 72a3c26cc4f7254cdc14e71075a73d728be333122a4d7734a2eea43d5f033bb2
+        https://stellar.expert/explorer/testnet/tx/72a3c26cc4f7254cdc14e71075a73d728be333122a4d7734a2eea43d5f033bb2
+        fee 541,945 stroops, of which rent 520,118; 6644 bytes
   ...
   check account balance 5 → 3 XLM; recipient received 2 XLM
 
 Summary
-  account   CA64HS3E3U7CKRDQB3P3ZHHCUHGQA4MZWVBSBVB3CLQRL7KMX3S4O72T
-  verifier  CC3ML3SDOYUFV5ARCBHHKAMDU4OZE5YSIGQLCFVWKROFHKT7QBOLREBH
+  account   CC33C733LLTMIW3IRH6BWCYXMZIS6Q2LQPQLC2JOQPULL7NP4XIFYMVL
+  verifier  CCZJMKS2UAHVE6SDQVUFZH5VCWUI7NP3BUOXGPIA43XOYEYAZTK5SG45
   rules     0 = ed25519 key (OpenZeppelin verifier), 1 = ML-DSA-65 key (Bellwether verifier)
   refused   3 invalid authorizations, each in simulation
 
 Step                                   Transaction hash                                                  Fee (stroops)  Instructions
 -------------------------------------  ----------------------------------------------------------------  -------------  ------------
-Setup: deploy ML-DSA verifier          8cc57e7dd250c60346d216be33831058b83ae18a859653a27db1523c8557d27a         34,474       729,318
-1. Create account (ed25519 signer)     f0ba33e9608bdeae38df47cb85dfd9b007ed449b27504dc9ee5783099258bf54        271,688     2,044,522
-Setup: fund account                    07778b3537cc7aa78f1e516fe5f3bce289c45621137a45e16a73efe8e8512a6a        281,976       242,286
-2. Add ML-DSA-65 rule (ed25519 signs)  5d61e8cd1de45e06536b01ce0a5a75d39d059af6ec6d90b1d9fa85630663625b        724,893     3,913,136
-3. Pay 1 XLM, ML-DSA key alone         24b1af42635d3e8f659bc2895a2da5445e47798e402f2f1f436ab98531df15a4        540,370     4,763,143
-3. Pay 1 XLM again (steady state)      6e9436ef56e98e493019a771a6e45752e4f88213976d672865863aaedf598985         23,160     4,760,424
+Setup: deploy ML-DSA verifier          f424646595f502e3a04a629c89d27f56109514471468ad5299a58203be7176a5         34,565       729,324
+1. Create account (ed25519 signer)     52259bca4a5bd166ea99d147c7eb381de828d705c4b3a6822bfcf290918f8033        272,472     2,044,522
+Setup: fund account                    13fba7c4c5471b431ea9e74abc2da7b2f3b703bdfaaf834835e48d868caf3f55        282,816       242,286
+2. Add ML-DSA-65 rule (ed25519 signs)  fd61c22bf4af04c1b6ee83e1855b49dbcab45513f5582fdf0097fd08f56941e4        727,044     3,911,981
+3. Pay 1 XLM, ML-DSA key alone         72a3c26cc4f7254cdc14e71075a73d728be333122a4d7734a2eea43d5f033bb2        541,945     4,762,450
+3. Pay 1 XLM again (steady state)      838945727ecf3dff720427a2cc00af8164daa4e9fcf15e9cc5ba607b6cf93885         23,159     4,759,730
 
 Fees are what the network charged, in stroops (1 XLM = 10,000,000 stroops).
 Instructions are the budget declared from the enforcing simulation, not a measurement.
-Done in 58 s.
+Done in 54 s.
 ```
 
 Notes on the output:
 
-- Most of the fee in steps 1 and 2, in the funding transaction and in the first payment is rent for new or extended ledger entries, as the network reports it. This run does not break that rent down by entry. The second payment, with the same ML-DSA-65 key, cost 23,160 stroops.
+- Most of the fee in steps 1 and 2, in the funding transaction and in the first payment is rent for new or extended ledger entries, as the network reports it. This run does not break that rent down by entry. The second payment, with the same ML-DSA-65 key, cost 23,159 stroops.
 - The ML-DSA payment envelope is 6644 bytes. The public key and the signature account for 5261 of them.
-- The 58 seconds include building the verifier from a fresh clone, with crates already in the local Cargo cache. Once the Wasm is built, a run took about 40 seconds. Testnet confirms each transaction in about 5 seconds.
-- The verifier Wasm hash above is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first and adds a `Setup: upload verifier Wasm` row. A separate upload of this 3847-byte Wasm through the same helper cost 11,065 stroops.
+- The 54 seconds include building the verifier from a fresh clone, with crates already in the local Cargo cache. Once the Wasm is built, a run took about 40 seconds. Testnet confirms each transaction in about 5 seconds.
+- The verifier Wasm hash above is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first and adds a `Setup: upload verifier Wasm` row. An upload of an earlier 3847-byte build of the verifier through the same helper cost 11,065 stroops.
+
+`pnpm verify-sets` calls the verifier's `verify` directly, without an account, once per parameter set in a real transaction. A run on 2026-12-15 printed:
+
+```text
+Set        sig_data bytes  Transaction hash                                                  Fee (stroops)  Instructions  Envelope bytes
+---------  --------------  ----------------------------------------------------------------  -------------  ------------  --------------
+ML-DSA-44            3732  333acfa5740b1cb7341ad7d2750c3ca8792d11cf03f70046252f185d80b03427         10,477     2,251,148            4168
+ML-DSA-65            5261  4a158f43369f2f70a68e4f799e9808b512cd606ced01c3f4d591f4113f782f56         14,143     3,345,788            5700
+ML-DSA-87            7219  658a8892909737bc3a091fd09971e48919f404bc0e69298bd586138712f70d0d         18,936     5,109,152            7656
+```
 
 Other commands:
 
@@ -130,6 +140,7 @@ Other commands:
 pnpm typecheck       # TypeScript, strict mode
 pnpm test            # offline unit tests (signer and walkthrough)
 pnpm test:testnet    # runs the walkthrough on testnet and checks its outcomes
+pnpm verify-sets     # verifies one ML-DSA-44, -65 and -87 signature on testnet
 ```
 
 The signer's unit tests include a check that reads `contracts/verifier/src/lib.rs`. It fails if the context string, tags or lengths there differ from the TypeScript constants. The auth-digest tests use values that the v0.8.0 account's own `auth_digest` returned on testnet.
