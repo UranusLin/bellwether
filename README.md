@@ -16,7 +16,7 @@ What exists now:
   - Contract-level tests that use signatures from an independent Rust FIPS 204 implementation.
   - Property tests over 96 random cases each: flipping a byte anywhere in the signature data, or anywhere in the message, makes verification fail with the expected error.
 - `scripts/smoke-testnet.sh` and `pnpm verify-sets` call the verifier directly on testnet.
-- `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument with its signer map in host order, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs. Unit tests run offline with `pnpm test`. On testnet, the signature argument has carried one Ed25519 signer, one ML-DSA signer of each parameter set, and an Ed25519 + ML-DSA-65 pair in one map (step 4). It can also encode `Delegated` signers, but the nested authorization entries those need are not built, and none has been used on chain.
+- `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument with its signer map in host order, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs: it is typechecked without Node types, and `pnpm test` bundles it with esbuild for the browser platform, which fails on any Node built-in module. It has not been run in a browser yet. Unit tests run offline with `pnpm test`. On testnet, the signature argument has carried one Ed25519 signer, one ML-DSA signer of each parameter set, and an Ed25519 + ML-DSA-65 pair in one map (step 4). It can also encode `Delegated` signers, but the nested authorization entries those need are not built, and none has been used on chain.
 - `pnpm demo`: the whole story below on testnet, with standard OpenZeppelin smart accounts. See [How to run](#how-to-run).
 
 The story. Every step runs in `pnpm demo`:
@@ -42,7 +42,7 @@ Not built yet:
 
 Requirements:
 
-- Node.js 22.12 or later and pnpm. `@stellar/stellar-sdk` 17 needs Node 22.12. `package.json` names pnpm 12.21.0, which Corepack or a recent pnpm switches to.
+- Node.js 22 (22.12 or later), 24, or 26 and later, as `package.json` `engines` says, and pnpm. `@stellar/stellar-sdk` 17 needs Node 22.12, and Vitest 5 supports these release lines. The full `pnpm demo` was run with Node 26.13 and with Node 22.14; Node 24 has not been tried. `package.json` names pnpm 12.21.0, which Corepack or a recent pnpm switches to.
 - Rust and the Stellar CLI as listed under [Build and test](#build-and-test). The walkthrough builds the verifier Wasm with `stellar contract build`. No prebuilt Wasm is committed. Without the CLI the walkthrough stops and says what to install.
 - Internet access to `https://soroban-testnet.stellar.org` and Friendbot.
 
