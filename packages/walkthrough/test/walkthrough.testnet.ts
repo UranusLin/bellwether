@@ -1,8 +1,8 @@
 // Runs the full walkthrough on Stellar testnet and checks its outcomes.
 // Not part of `pnpm test`; run it with `pnpm test:testnet`.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { hash, rpc } from '@stellar/stellar-sdk';
-import { toHex } from '@bellwether/signer';
+import { hash, Networks, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { SimulationError, simulateRead, toHex, type Network } from '@bellwether/signer';
 import { OZ_ACCOUNT_WASM_HASH, PAYMENT_STROOPS, RPC_URL } from '../src/config.js';
 import { runWalkthrough, type WalkthroughResult } from '../src/flow.js';
 
@@ -10,6 +10,20 @@ describe('walkthrough on testnet', () => {
   let result: WalkthroughResult;
   const lines: string[] = [];
   const server = new rpc.Server(RPC_URL);
+  const network: Network = { server, networkPassphrase: Networks.TESTNET };
+  /** A read-only call, simulated with the funded asset holder as source. */
+  const read = (contract: string, method: string, args: xdr.ScVal[] = []) =>
+    simulateRead(network, result.asset!.holder, contract, method, args).then(scValToNative);
+  /** The rule's signers as [verifier, key data length, first key-data byte], or 'missing'. */
+  const rule = async (account: string, id: number) => {
+    try {
+      const r = (await read(account, 'get_context_rule', [xdr.ScVal.scvU32(id)])) as { signers: [string, string, Uint8Array][] };
+      return r.signers.map(([kind, verifier, keyData]) => [kind, verifier, keyData.length, keyData[0]]);
+    } catch (e) {
+      if (e instanceof SimulationError && e.includes('Error(Contract, #3000)')) return 'missing';
+      throw e;
+    }
+  };
 
   beforeAll(async () => {
     result = await runWalkthrough((line) => lines.push(line));
@@ -37,13 +51,24 @@ describe('walkthrough on testnet', () => {
     expect(result.a.recipientReceived).toBe(2n * PAYMENT_STROOPS);
   });
 
-  it('step 4: pays with both keys under the hybrid rule, and ends with only that rule', () => {
+  it('step 4: pays with both keys under the hybrid rule, and ends with only that rule', async () => {
     expect(result.b!.hybridPayments).toHaveLength(2);
     expect(result.b!.rulesAtEnd).toBe(1);
+    const b = result.b!.account;
+    expect(await read(b, 'get_context_rules_count')).toBe(1);
+    expect(await rule(b, 0)).toBe('missing');
+    const signers = await rule(b, 1);
+    expect(signers).toHaveLength(2);
+    expect(signers).toContainEqual(['External', result.upstream.edVerifier, 32, expect.any(Number)]);
+    expect(signers).toContainEqual(['External', result.verifier, 33, 65]);
   });
 
-  it('step 5: account A keeps only the ML-DSA rule', () => {
+  it('step 5: account A keeps only the ML-DSA rule', async () => {
     expect(result.a.rulesAfterRetire).toBe(1);
+    const a = result.a.account;
+    expect(await read(a, 'get_context_rules_count')).toBe(1);
+    expect(await rule(a, 0)).toBe('missing');
+    expect(await rule(a, 1)).toEqual([['External', result.verifier, 33, 65]]);
   });
 
   it('step 6: mints, freezes, unfreezes and claws back through account A after the issuer is locked', async () => {
@@ -53,6 +78,7 @@ describe('walkthrough on testnet', () => {
       ['unfreeze', 1000_0000000n, true],
       ['clawback', 750_0000000n, true],
     ]);
+    expect(await read(result.asset!.sac, 'admin')).toBe(result.a.account);
     const issuer = await server.getAccountEntry(result.asset!.issuer);
     expect(issuer.thresholds.value[0]).toBe(0); // master weight
     expect(issuer.signers).toEqual([]);
