@@ -19,6 +19,7 @@ import {
 } from '@bellwether/signer';
 import { FUNDING_STROOPS, PAYMENT_STROOPS } from './config.js';
 import { Lane, addr, call, check, i128, randomSalt, transfer, units } from './lane.js';
+import type { PreparedAsset } from './issuer.js';
 import type { Section } from './log.js';
 
 export const NOT_FOUND = 'Error(Contract, #3000)';
@@ -83,7 +84,7 @@ export async function storyA(
     sac: string;
     recipient: string;
     onAccount?: (account: string) => void;
-    issuer?: () => Promise<{ sac: string; code: string; holder: string }>;
+    issuer?: () => Promise<PreparedAsset>;
   },
 ): Promise<StoryA> {
   const { verifier, sac, recipient } = ctx;
@@ -157,7 +158,7 @@ export async function storyA(
   // ---------------------------------------------------------------- step 6
   const issued = await ctx.issuer();
   lane.out = sections.s6;
-  const { sac: token, code, holder } = issued;
+  const { sac: token, code, holder, issuerKey, asset } = issued;
   const holderBalances: { after: string; balance: bigint; authorized: boolean }[] = [];
   const show = async (after: string) => {
     const balance = await lane.balance(token, holder);
@@ -165,6 +166,22 @@ export async function storyA(
     holderBalances.push({ after, balance, authorized });
     lane.print(`        holder: ${units(balance)} ${code}, ${authorized ? 'authorized' : 'frozen (not authorized)'}`);
   };
+  lane.print('  account A has one rule left (step 5): rule 1, the ML-DSA-65 key');
+  await lane.send('set_admin(account A), signed by the issuer as current admin', call(token, 'set_admin', [addr(account)]), [], issuerKey);
+  const admin = String(scValToNative(await lane.read(token, 'admin', [])));
+  check(admin === account, `the asset admin is ${admin}, not account A`);
+  lane.print('  check the asset contract’s admin is now account A');
+  lane.print('  before locking the issuer, prove that account A can act as admin with the ML-DSA key alone:');
+  await lane.send('set_authorized(holder, true), a harmless admin call, authorized by the ML-DSA key alone', call(token, 'set_authorized', [addr(holder), xdr.ScVal.scvBool(true)]), mlAuth);
+  lane.print('  The issuer key is classical and still controls the classic side of the asset: it could issue');
+  lane.print('  with a classic payment, change trustline flags or claw back outside the contract. Lock it.');
+  lane.print('  The lock cannot be undone. This is a testnet demonstration that throws its keys away: do not');
+  lane.print('  copy it to mainnet as is. There, test the admin path first and keep a way to recover the');
+  lane.print('  admin account (see README, Limits) before locking an issuer.');
+  await lane.sendClassic('Issuer sets its master key weight to 0 (no other signers)', issuerKey, [Operation.setOptions({ masterWeight: 0 })]);
+  await lane.refuseClassic(`the locked issuer key tries to issue 1 ${code} with a classic payment`, 'txBadAuth', issuerKey, [
+    Operation.payment({ destination: holder, asset, amount: '1' }),
+  ]);
   lane.print('  account A now administers the asset; each call below is authorized by the ML-DSA key alone (rule 1)');
   await lane.send(`mint 1000 ${code} to the holder`, call(token, 'mint', [addr(holder), i128(1000_0000000n)]), mlAuth);
   await show('mint');

@@ -1,10 +1,13 @@
 /**
- * Step 6 set-up: a new classic asset whose Stellar Asset Contract admin is
- * handed to account A, and whose issuer account is then locked.
+ * Step 6 set-up: a new classic asset with revocation and clawback enabled, a
+ * holder with a trustline, and the asset's Stellar Asset Contract. This runs
+ * in its own lane while accounts A and B work. Handing the contract's admin
+ * to account A and locking the issuer happen in account A's lane, after
+ * step 5 (story-a.ts).
  */
-import { Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, Keypair, Operation, scValToNative } from '@stellar/stellar-sdk';
+import { Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, Keypair, Operation } from '@stellar/stellar-sdk';
 import { NETWORK_PASSPHRASE } from './config.js';
-import { Lane, addr, call, check } from './lane.js';
+import type { Lane } from './lane.js';
 
 export interface IssuedAsset {
   readonly code: string;
@@ -13,8 +16,14 @@ export interface IssuedAsset {
   readonly holder: string;
 }
 
+export interface PreparedAsset extends IssuedAsset {
+  readonly asset: Asset;
+  /** The issuer's key; it signs set_admin and then locks its own account. */
+  readonly issuerKey: Keypair;
+}
+
 /** `lane.payer` is the issuer. */
-export async function prepareIssuer(lane: Lane, holder: Keypair, adminAccount: Promise<string>): Promise<IssuedAsset> {
+export async function prepareIssuer(lane: Lane, holder: Keypair): Promise<PreparedAsset> {
   const issuer = lane.payer;
   const code = 'BWFUND';
   const asset = new Asset(code, issuer.publicKey());
@@ -27,18 +36,5 @@ export async function prepareIssuer(lane: Lane, holder: Keypair, adminAccount: P
   await lane.sendClassic(`Holder opens a ${code} trustline`, holder, [Operation.changeTrust({ asset })]);
   await lane.send(`Deploy the Stellar Asset Contract for ${code}`, Operation.createStellarAssetContract({ asset }), [], issuer);
   lane.print(`        asset contract ${sac}`);
-
-  const account = await adminAccount;
-  await lane.send('set_admin(account A), signed by the issuer as current admin', call(sac, 'set_admin', [addr(account)]), [], issuer);
-  const admin = String(scValToNative(await lane.read(sac, 'admin', [])));
-  check(admin === account, `the asset admin is ${admin}, not account A`);
-  lane.print('  check the asset contract’s admin is now account A');
-
-  lane.print('  The issuer key is classical and still controls the classic side of the asset: it could issue');
-  lane.print('  with a classic payment, change trustline flags or claw back outside the contract. Lock it:');
-  await lane.sendClassic('Issuer sets its master key weight to 0 (no other signers)', issuer, [Operation.setOptions({ masterWeight: 0 })]);
-  await lane.refuseClassic(`the locked issuer key tries to issue 1 ${code} with a classic payment`, 'txBadAuth', issuer, [
-    Operation.payment({ destination: holder.publicKey(), asset, amount: '1' }),
-  ]);
-  return { code, issuer: issuer.publicKey(), sac, holder: holder.publicKey() };
+  return { code, issuer: issuer.publicKey(), sac, holder: holder.publicKey(), asset, issuerKey: issuer };
 }

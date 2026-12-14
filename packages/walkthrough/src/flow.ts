@@ -15,7 +15,7 @@ import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-
 import { toHex, type Network } from '@bellwether/signer';
 import { NETWORK_PASSPHRASE, RPC_URL } from './config.js';
 import { breakdownTable, costNotes, costRows, costTable, scratchAccountC, type CostRow } from './costs.js';
-import { prepareIssuer, type IssuedAsset } from './issuer.js';
+import { prepareIssuer, type IssuedAsset, type PreparedAsset } from './issuer.js';
 import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
 import type { Row } from './report.js';
@@ -93,20 +93,12 @@ export async function runWalkthrough(
     setup.finish();
 
     // -------------------------------------------------------------- lanes
-    let accountA!: (a: string) => void;
-    let accountAFailed!: (e: unknown) => void;
-    const accountAAddress = new Promise<string>((resolve, reject) => {
-      accountA = resolve;
-      accountAFailed = reject;
-    });
-    accountAAddress.catch(() => {});
-
-    let issuerTask: Promise<IssuedAsset> | undefined;
+    let issuerTask: Promise<PreparedAsset> | undefined;
     const laneI = new Lane(network, keys.issuer, s6 ?? setup);
     laneI.upstream = upstream;
     if (full) {
       lanes.push(laneI);
-      issuerTask = prepareIssuer(laneI, keys.holder, accountAAddress);
+      issuerTask = prepareIssuer(laneI, keys.holder);
       issuerTask.catch(() => {});
     }
 
@@ -114,11 +106,7 @@ export async function runWalkthrough(
       verifier,
       sac,
       recipient: keys.recipient.publicKey(),
-      onAccount: accountA,
       issuer: issuerTask === undefined ? undefined : () => issuerTask!,
-    }).catch((e: unknown) => {
-      accountAFailed(e);
-      throw e;
     });
 
     let taskB: Promise<StoryB> | undefined;
@@ -159,7 +147,7 @@ export async function runWalkthrough(
       verifierWasmHash,
       a,
       b: taskB === undefined ? undefined : await taskB,
-      asset: issuerTask === undefined ? undefined : await issuerTask,
+      asset: issuerTask === undefined ? undefined : publicAsset(await issuerTask),
       costs,
       rows: log.rows,
       negativeChecks: lanes.flatMap((l) => l.negativeChecks),
@@ -167,4 +155,9 @@ export async function runWalkthrough(
   } finally {
     log.drain();
   }
+}
+
+/** The asset's public facts, without the issuer's key. */
+function publicAsset(p: PreparedAsset): IssuedAsset {
+  return { code: p.code, issuer: p.issuer, sac: p.sac, holder: p.holder };
 }
