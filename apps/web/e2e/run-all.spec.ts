@@ -16,16 +16,26 @@ const entry = (page: Page, index: number) => page.locator('.entry').nth(index);
 test('runs the whole story on testnet', async ({ page, browserName }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // Playwright's screenshots inject a style element of their own, which the
+  // CSP refuses (WebKit logs it); messages while a screenshot is taken are
+  // not the page's.
+  let shooting = false;
   page.on('console', (m) => {
-    if (/Content Security Policy|Refused to/i.test(m.text())) errors.push(m.text());
+    if (!shooting && /Content Security Policy|Refused to/i.test(m.text())) errors.push(m.text());
   });
+  const shoot = async (path: string) => {
+    shooting = true;
+    await page.screenshot({ path, fullPage: true });
+    await page.waitForTimeout(300);
+    shooting = false;
+  };
 
   await page.goto('/');
   // Idle screenshots, taken as soon as the page has loaded: the to-scale figure must already be drawn.
   const tag = browserName === 'chromium' ? '' : `-${browserName}`;
-  await page.screenshot({ path: `${SHOTS}idle${tag}-1440.png`, fullPage: true });
+  await shoot(`${SHOTS}idle${tag}-1440.png`);
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.screenshot({ path: `${SHOTS}idle${tag}-375.png`, fullPage: true });
+  await shoot(`${SHOTS}idle${tag}-375.png`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src https:\/\/soroban-testnet\.stellar\.org/);
   await expect(page.getByText('Nothing here is mocked')).toBeVisible();
@@ -90,17 +100,17 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
     const txs = await entry(page, i).locator('a.tx-hash').evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).href.split('/').pop()));
     console.log(`  ${i} ${id}: ${txs.join(' ') || '(no transactions)'}`);
   }
-  expect(errors).toEqual([]);
 
   // Screenshots of the finished run.
   await page.locator('.scale').scrollIntoViewIfNeeded();
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: `${SHOTS}run${tag}-1440.png`, fullPage: true });
+  await shoot(`${SHOTS}run${tag}-1440.png`);
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole('button', { name: 'Show details' }).click();
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-  await page.screenshot({ path: `${SHOTS}run${tag}-375.png`, fullPage: true });
+  await shoot(`${SHOTS}run${tag}-375.png`);
+  expect(errors).toEqual([]);
 });
 
 test('a lost sendTransaction answer does not send the action twice', async ({ page }) => {
