@@ -118,3 +118,14 @@ describe('signers', () => {
     expect(verifySigData(s.signer.keyData, digest, await s.sign(digest))).toBe(true);
   });
 });
+
+describe('smart-account error names', () => {
+  it('names the codes the walkthrough relies on', async () => {
+    const { smartAccountErrorName } = await import('../src/index.js');
+    expect(smartAccountErrorName('Error(Contract, #3000)')).toBe('ContextRuleNotFound');
+    expect(smartAccountErrorName('Error(Contract, #3002)')).toBe('UnvalidatedContext');
+    expect(smartAccountErrorName('Error(Contract, #3016)')).toBe('UnauthorizedSigner');
+    expect(smartAccountErrorName('Error(Contract, #1)')).toBeUndefined();
+    expect(smartAccountErrorName('Error(Crypto, InvalidInput)')).toBeUndefined();
+  });
+});

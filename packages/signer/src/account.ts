@@ -131,3 +131,37 @@ export function addContextRuleArgs(opts: {
     xdr.ScVal.scvMap([]),
   ];
 }
+
+/**
+ * `SmartAccountError` codes of OpenZeppelin stellar-accounts v0.8.0
+ * (`packages/accounts/src/smart_account/mod.rs`), by contract error number.
+ */
+export const SMART_ACCOUNT_ERRORS: Readonly<Record<number, string>> = {
+  3000: 'ContextRuleNotFound',
+  3002: 'UnvalidatedContext',
+  3003: 'ExternalVerificationFailed',
+  3004: 'NoSignersAndPolicies',
+  3005: 'PastValidUntil',
+  3006: 'SignerNotFound',
+  3007: 'DuplicateSigner',
+  3008: 'PolicyNotFound',
+  3009: 'DuplicatePolicy',
+  3010: 'TooManySigners',
+  3011: 'TooManyPolicies',
+  3012: 'MathOverflow',
+  3013: 'KeyDataTooLarge',
+  3014: 'ContextRuleIdsLengthMismatch',
+  3015: 'NameTooLong',
+  3016: 'UnauthorizedSigner',
+  3017: 'DelegatedSignerIsContextContract',
+  3018: 'SelfDelegatedSigner',
+};
+
+/**
+ * Names a host error string such as `Error(Contract, #3002)` as a smart-account
+ * error (`UnvalidatedContext`), or returns undefined if it is not one.
+ */
+export function smartAccountErrorName(hostError: string): string | undefined {
+  const m = /^Error\(Contract, #(\d+)\)$/.exec(hostError);
+  return m ? SMART_ACCOUNT_ERRORS[Number(m[1])] : undefined;
+}

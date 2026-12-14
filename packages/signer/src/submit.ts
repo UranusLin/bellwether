@@ -116,8 +116,12 @@ export interface TransactionOutcome {
   readonly feeCharged: bigint;
   /** Rent charged inside `feeCharged`, in stroops, when the metadata reports it. */
   readonly rentFeeCharged: bigint | undefined;
-  /** Declared resources, from the enforcing simulation. Instructions are the declared budget, not a measurement. */
-  readonly resources: DeclaredResources;
+  /**
+   * Declared resources, from the enforcing simulation. Instructions are the
+   * declared budget, not a measurement. Undefined for a transaction without
+   * Soroban operations.
+   */
+  readonly resources: DeclaredResources | undefined;
   /** Size of the signed envelope in bytes. */
   readonly envelopeBytes: number;
   readonly returnValue: xdr.ScVal | undefined;
@@ -170,10 +174,21 @@ export async function sendPrepared(
   prepared: PreparedTransaction,
   source: Keypair,
 ): Promise<TransactionOutcome> {
-  const tx = prepared.transaction;
-  tx.sign(source);
-  const hash = tx.hash();
-  const hashHex = toHexString(hash);
+  prepared.transaction.sign(source);
+  return submitTransaction(network, prepared.transaction, prepared.resources);
+}
+
+/**
+ * Sends an already signed transaction, of any kind, and waits for the
+ * result. Throws {@link TransactionError} if the RPC rejects it (for example
+ * `txBadAuth`) or if it fails.
+ */
+export async function submitTransaction(
+  network: Network,
+  tx: Transaction,
+  resources?: DeclaredResources,
+): Promise<TransactionOutcome> {
+  const hashHex = toHexString(tx.hash());
 
   let sent = await network.server.sendTransaction(tx);
   for (let i = 0; sent.status === 'TRY_AGAIN_LATER' && i < 5; i++) {
@@ -194,7 +209,7 @@ export async function sendPrepared(
         ledger: got.ledger,
         feeCharged: got.resultXdr.feeCharged,
         rentFeeCharged: rentFeeOf(got.resultMetaXdr),
-        resources: prepared.resources,
+        resources,
         envelopeBytes: tx.toEnvelope().toXDR().length,
         returnValue: got.returnValue,
       };
