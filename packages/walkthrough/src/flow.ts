@@ -22,7 +22,7 @@ import {
 } from './config.js';
 import { costRows, costTable, COST_NOTES, scratchAccountC, type CostRow } from './costs.js';
 import { prepareIssuer, type IssuedAsset } from './issuer.js';
-import { Lane, randomSalt, type NegativeCheck } from './lane.js';
+import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
 import type { Row } from './report.js';
 import { storyA, fromHex, type StoryA } from './story-a.js';
@@ -75,7 +75,7 @@ export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {
       holder: Keypair.random(),
     };
     const toFund = full ? Object.values(keys) : [keys.payerA, keys.recipient];
-    await Promise.all(toFund.map((k) => server.fundAddress(k.publicKey())));
+    await Promise.all(toFund.map((k) => fundAccount(server, k.publicKey())));
     setup.print(`  funded ${toFund.length} new testnet accounts through Friendbot (fee payers, recipient${full ? ', issuer, holder' : ''})`);
 
     await requireWasm(server, OZ_ACCOUNT_WASM_HASH, 'OpenZeppelin v0.8.0 account');

@@ -15,7 +15,9 @@ import {
   type AccountAuthorization,
   type Network,
   type TransactionOutcome,
+  withRetry,
 } from '@bellwether/signer';
+import type { rpc } from '@stellar/stellar-sdk';
 import { EXPLORER_TX } from './config.js';
 import type { Section } from './log.js';
 import { formatStroops } from './report.js';
@@ -171,4 +173,32 @@ export function units(n: bigint): string {
 
 export function check(condition: boolean, message: string): asserts condition {
   if (!condition) throw new Error(`check failed: ${message}`);
+}
+
+/**
+ * Funds a new testnet account through Friendbot, with up to 3 attempts 2 and
+ * 4 seconds apart. An account that already exists counts as funded, which
+ * covers a first attempt that succeeded but whose response was lost.
+ */
+export async function fundAccount(server: rpc.Server, id: string): Promise<void> {
+  await withRetry(
+    async () => {
+      try {
+        await server.fundAddress(id);
+      } catch (e) {
+        if (/AlreadyExist/i.test(String(e)) || (await accountExists(server, id))) return;
+        throw e;
+      }
+    },
+    { attempts: 3, initialDelayMs: 2000 },
+  );
+}
+
+async function accountExists(server: rpc.Server, id: string): Promise<boolean> {
+  try {
+    await server.getAccount(id);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -20,6 +20,7 @@ import {
   type TransactionOutcome,
 } from '@bellwether/signer';
 import { EXPLORER_TX, NETWORK_PASSPHRASE, RPC_URL } from './config.js';
+import { fundAccount } from './lane.js';
 import { formatStroops, table } from './report.js';
 import { buildVerifierWasm } from './verifier-wasm.js';
 
@@ -31,7 +32,7 @@ try {
   console.log(`verifier Wasm  ${toHex(wasmHash)} (${wasm.length} bytes)`);
 
   const payer = Keypair.random();
-  await network.server.fundAddress(payer.publicKey());
+  await fundAccount(network.server, payer.publicKey());
   console.log(`fee payer      ${payer.publicKey()} (new, funded by Friendbot)`);
 
   if (!(await codeExists(wasmHash))) {

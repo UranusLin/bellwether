@@ -200,9 +200,22 @@ export async function submitTransaction(
     throw new TransactionError(`transaction rejected by the RPC: ${String(code)}`, hashHex);
   }
 
+  // Poll until the deadline. A transient RPC error does not end the wait;
+  // it is reported only if the deadline passes without an answer.
   const deadline = Date.now() + 90_000;
+  let lastError: unknown;
   for (;;) {
-    const got = await network.server.getTransaction(hashHex);
+    let got: rpc.Api.GetTransactionResponse;
+    try {
+      got = await network.server.getTransaction(hashHex);
+    } catch (e) {
+      lastError = e;
+      if (Date.now() > deadline) {
+        throw new TransactionError(`timed out waiting for the transaction; last RPC error: ${String(e)}`, hashHex);
+      }
+      await sleep(1000);
+      continue;
+    }
     if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
       return {
         hash: hashHex,
@@ -217,7 +230,10 @@ export async function submitTransaction(
     if (got.status === rpc.Api.GetTransactionStatus.FAILED) {
       throw new TransactionError(`transaction failed: ${got.resultXdr.result.type}`, hashHex);
     }
-    if (Date.now() > deadline) throw new TransactionError('timed out waiting for the transaction', hashHex);
+    if (Date.now() > deadline) {
+      const detail = lastError === undefined ? '' : `; an earlier RPC error: ${String(lastError)}`;
+      throw new TransactionError(`timed out waiting for the transaction${detail}`, hashHex);
+    }
     await sleep(1000);
   }
 }
