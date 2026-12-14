@@ -330,8 +330,11 @@ async function wasmExists(server: rpc.Server, wasmHashHex: string): Promise<bool
   try {
     await server.getContractWasmByHash(fromHex(wasmHashHex));
     return true;
-  } catch {
-    return false;
+  } catch (e) {
+    // The SDK rejects with { code: 404 } when the code entry does not exist.
+    // Any other error is a real failure.
+    if (typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 404) return false;
+    throw e;
   }
 }
 
