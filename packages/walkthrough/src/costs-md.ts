@@ -10,16 +10,27 @@ const COSTS_MD = fileURLToPath(new URL('../../../docs/costs.md', import.meta.url
 const COSTS_JSON = fileURLToPath(new URL('../../../docs/costs.json', import.meta.url));
 
 export interface Revision {
+  /** The commit hash, or undefined outside a git checkout. */
   readonly commit: string | undefined;
   readonly dirty: boolean;
 }
 
-function currentRevision(): Revision {
-  const git = (...a: string[]) => execFileSync('git', a, { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-  return { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain') !== '' };
+/** The checkout's commit, or no commit when git or the checkout is missing. */
+export function currentRevision(run: (args: string[]) => string = gitIn(REPO_ROOT)): Revision {
+  try {
+    const commit = run(['rev-parse', 'HEAD']);
+    return { commit, dirty: run(['status', '--porcelain']) !== '' };
+  } catch {
+    return { commit: undefined, dirty: false };
+  }
 }
 
-function revisionText(r: Revision): string {
+function gitIn(cwd: string) {
+  return (args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+}
+
+export function revisionText(r: Revision): string {
+  if (r.commit === undefined) return 'at an unknown commit (not run from a git checkout)';
   return `at commit \`${r.commit}\`${r.dirty ? ' (with uncommitted changes)' : ''}`;
 }
 
@@ -61,6 +72,7 @@ export function costsJson(rows: readonly CostRow[], date: string, r: Revision) {
 /** Writes docs/costs.md and docs/costs.json with the measured tables, the date, the network and the commit. */
 export function writeCostsMarkdown(rows: readonly CostRow[]): string {
   const revision = currentRevision();
+  if (revision.commit === undefined) console.log('Not in a git checkout: docs/costs.md will say the commit is unknown.');
   const date = new Date().toISOString().slice(0, 10);
   const lines = [
     '# Costs',
