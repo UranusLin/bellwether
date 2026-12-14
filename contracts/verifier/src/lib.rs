@@ -151,16 +151,17 @@ pub struct MlDsaVerifier;
 
 #[contractimpl]
 impl MlDsaVerifier {
-    /// Verifies an ML-DSA signature over `signature_payload`.
+    /// Verifies an ML-DSA signature over `hash`.
     ///
-    /// * `signature_payload` - the 32-byte digest the smart account signs.
+    /// * `hash` - the 32-byte digest the smart account signs. The argument
+    ///   names match the upstream `Verifier` trait.
     /// * `key_data` - `tag ‖ sha256(public_key)`, 33 bytes.
     /// * `sig_data` - `public_key ‖ signature` for the tagged parameter set.
     ///
     /// Returns `true` when the signature is valid. Never returns `false`:
     /// malformed input traps with a [`VerifierError`], and an invalid
     /// signature traps inside the host's ML-DSA verification.
-    pub fn verify(e: &Env, signature_payload: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
+    pub fn verify(e: &Env, hash: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
         let (set, key_hash) = parse_key_data(e, &key_data);
         if sig_data.len() != set.sig_data_len() {
             panic_with_error!(e, VerifierError::SigDataLength);
@@ -170,18 +171,11 @@ impl MlDsaVerifier {
         if e.crypto().sha256(&public_key).to_bytes() != key_hash {
             panic_with_error!(e, VerifierError::PublicKeyMismatch);
         }
-        if signature_payload.len() != MESSAGE_LEN {
+        if hash.len() != MESSAGE_LEN {
             panic_with_error!(e, VerifierError::MessageLength);
         }
         let context = Bytes::from_slice(e, CONTEXT);
-        verify_native(
-            e,
-            set,
-            &public_key,
-            &signature_payload,
-            &signature,
-            &context,
-        );
+        verify_native(e, set, &public_key, &hash, &signature, &context);
         true
     }
 
@@ -203,13 +197,8 @@ impl MlDsaVerifier {
     }
 
     /// Applies [`Self::canonicalize_key`] to each entry, preserving order.
-    pub fn batch_canonicalize_key(e: &Env, keys_data: Vec<Bytes>) -> Vec<Bytes> {
-        Vec::from_iter(
-            e,
-            keys_data
-                .iter()
-                .map(|key_data| Self::canonicalize_key(e, key_data)),
-        )
+    pub fn batch_canonicalize_key(e: &Env, key_data: Vec<Bytes>) -> Vec<Bytes> {
+        Vec::from_iter(e, key_data.iter().map(|key| Self::canonicalize_key(e, key)))
     }
 }
 

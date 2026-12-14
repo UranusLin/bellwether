@@ -37,7 +37,7 @@ eval "$(cargo run -q --example smoke_sign -p bellwether-verifier)"
 invoke() {
   stellar contract invoke --id "$contract" --source "$source" --network "$network" \
     --send=yes -- verify \
-    --signature_payload "$DIGEST" --key_data "$KEY_DATA" --sig_data "$1"
+    --hash "$DIGEST" --key_data "$KEY_DATA" --sig_data "$1"
 }
 
 echo
