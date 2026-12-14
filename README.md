@@ -4,6 +4,10 @@ A post-quantum signer for existing Stellar smart accounts.
 
 Some keys are meant to last for years. A tokenized fund's issuer admin key or a treasury's recovery key protects assets for a long time, and an Ed25519 signature made today could be forged once a large quantum computer exists. Stellar Protocol 30 (CAP-87) added native ML-DSA (NIST FIPS 204) signature verification to Soroban. Bellwether is a verifier contract that lets an existing OpenZeppelin smart account add an ML-DSA key as a signer in one transaction, without moving funds to a new account.
 
+**Live demo: <https://bellwether-pq.vercel.app>.** It runs steps 1 to 5 of the story below on Stellar testnet in your browser, with no wallet and nothing to install. See [Web demo](#web-demo) for what it does and how the hosted copy is made.
+
+[![CI](https://github.com/UranusLin/bellwether/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UranusLin/bellwether/actions/workflows/ci.yml) [![TypeScript](https://github.com/UranusLin/bellwether/actions/workflows/ts.yml/badge.svg?branch=main)](https://github.com/UranusLin/bellwether/actions/workflows/ts.yml)
+
 Built during Stellar Hacks: Full Orbit (December 2026) with the help of AI coding assistants. All code was written during the submission period.
 
 ## Status
@@ -18,7 +22,8 @@ What exists now:
 - `scripts/smoke-testnet.sh` and `pnpm verify-sets` call the verifier directly on testnet.
 - `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument with its signer map in host order, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs: it is typechecked without Node types, and `pnpm test` bundles it with esbuild for the browser platform, which fails on any Node built-in module. The web demo below runs it in the browser; its end-to-end test has passed in the Chromium, Firefox and WebKit builds that Playwright bundles (see [Web demo](#web-demo)). Unit tests run offline with `pnpm test`. On testnet, the signature argument has carried one Ed25519 signer, one ML-DSA signer of each parameter set, and an Ed25519 + ML-DSA-65 pair in one map (step 4). It can also encode `Delegated` signers, but the nested authorization entries those need are not built, and none has been used on chain.
 - `pnpm demo`: the whole story below on testnet, with standard OpenZeppelin smart accounts. See [How to run](#how-to-run).
-- `apps/web`: a static web page that runs steps 1 to 5 of that story on testnet from the browser, with no wallet. See [Web demo](#web-demo).
+- `apps/web`: a static web page that runs steps 1 to 5 of that story on testnet from the browser, with no wallet, hosted at <https://bellwether-pq.vercel.app>. See [Web demo](#web-demo).
+- CI on every push and pull request. `.github/workflows/ci.yml` (Rust) checks formatting, runs Clippy and `cargo test`, builds the verifier with `stellar contract build` and fails unless the build matches the web demo's copy (SHA-256 `8e1bbf7a…`). `.github/workflows/ts.yml` (TypeScript, Node 22.12 and 24) runs `pnpm typecheck`, `pnpm test` and `pnpm web:build`. Both passed on the first push (commit `016ec2c`); on that run the Ubuntu 24.04 runner reproduced the Wasm hash `8e1bbf7a…` exactly. The badges above show the latest run on `main`.
 
 The story. Every step runs in `pnpm demo`:
 
@@ -34,9 +39,7 @@ Steps 4 and 5 use two accounts because they end in different places. A moves all
 
 Not built yet:
 
-- A hosted copy of the web demo. The link will be added here.
 - A CLI for generating keys and signing outside the walkthrough.
-- CI has been written (`.github/workflows/ci.yml` for Rust, `.github/workflows/ts.yml` for TypeScript) but has not yet run, because the repository has not been pushed.
 - A security audit.
 
 ## How to run
@@ -286,6 +289,8 @@ pnpm web:dev          # http://localhost:5173
 ```
 
 `pnpm web:build` writes the static site to `apps/web/dist`, and `pnpm web:preview` serves that build. Neither needs Rust or the Stellar CLI.
+
+Hosted copy: <https://bellwether-pq.vercel.app> serves the output of `pnpm web:build`, run locally from commit `016ec2c` and uploaded to Vercel as static files. It is not built or deployed from GitHub, so a later commit does not change it until someone uploads a new build. On 2026-12-15 every file it serves was byte-identical to a local `pnpm web:build` of that commit. The same day, all three Playwright tests below passed against it in headless Chromium (`E2E_BASE_URL=https://bellwether-pq.vercel.app pnpm --filter @bellwether/web e2e`, which starts no local server); the full run took 86 seconds for its 12 transactions, and loading the page logged no console messages, page errors or failed requests.
 
 What the page does:
 
