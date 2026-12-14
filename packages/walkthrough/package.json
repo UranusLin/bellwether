@@ -7,7 +7,8 @@
     "demo": "tsx src/main.ts",
     "test": "vitest run",
     "test:testnet": "vitest run --config vitest.testnet.config.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify-sets": "tsx src/verify-sets.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

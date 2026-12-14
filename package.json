@@ -10,6 +10,7 @@
     "demo": "pnpm --filter @bellwether/walkthrough demo",
     "test": "pnpm -r test",
     "test:testnet": "pnpm --filter @bellwether/walkthrough test:testnet",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "verify-sets": "pnpm --filter @bellwether/walkthrough verify-sets"
   }
 }
