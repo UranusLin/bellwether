@@ -16,7 +16,7 @@ What exists now:
   - Contract-level tests that use signatures from an independent Rust FIPS 204 implementation.
   - Property tests over 96 random cases each: flipping a byte anywhere in the signature data, or anywhere in the message, makes verification fail with the expected error.
 - `scripts/smoke-testnet.sh` and `pnpm verify-sets` call the verifier directly on testnet.
-- `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument for one or more signers, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs. Unit tests run offline with `pnpm test`.
+- `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument with its signer map in host order, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs. Unit tests run offline with `pnpm test`. On testnet, the signature argument has carried one Ed25519 signer, one ML-DSA signer of each parameter set, and an Ed25519 + ML-DSA-65 pair in one map (step 4). It can also encode `Delegated` signers, but the nested authorization entries those need are not built, and none has been used on chain.
 - `pnpm demo`: the whole story below on testnet, with standard OpenZeppelin smart accounts. See [How to run](#how-to-run).
 
 The story. Every step runs in `pnpm demo`:
