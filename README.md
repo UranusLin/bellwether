@@ -85,23 +85,29 @@ Hybrid mode relies on two rules in OpenZeppelin v0.8.0 (`smart_account/storage.r
 
 Rotating the key on account A takes two transactions: step 2 adds the ML-DSA rule, and step 5 removes the Ed25519 rule.
 
-The output of `pnpm costs` (the full walkthrough, which also writes `docs/costs.md`) on 2026-12-15, trimmed:
+The output of a second `pnpm demo` run in a fresh clone on 2026-12-15, trimmed:
 
 ```text
 Setup
+  verifier Wasm      8e1bbf7a9670771b603562887394dcc9a35e6a92f505192fc7022cfcd5e2408f (3859 bytes, stellar contract build)
+  account Wasm       c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1
+                     OpenZeppelin v0.8.0 multisig smart-account example, the build Smart Account
+                     Kit recommends, already on testnet; used as deployed, not modified
+  ed25519 verifier   CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4 (OpenZeppelin, existing instance, Wasm 60e8798d…)
+        ML-DSA verifier = CD2X5MSLOYWXHCV36IAGTPRD6WMNG2AAGQJXLOUSCIPXMDAFCXQN77R7
   ...
 
 Step 1. ...
 Step 2. ...
 Step 3. Account A: pay with the ML-DSA key alone
   ok    refused: a corrupted ML-DSA signature
-        Error(Crypto, InvalidInput), in simulation; nothing was sent
+        Error(Crypto, InvalidInput), Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    Pay 1 XLM from A, ML-DSA key alone (first use)
-        https://stellar.expert/explorer/testnet/tx/51d6c69fed65bbec6b72eac81015eff694bf63cb557adc075056c9692d390566
-        fee 543,346 stroops, of which rent 521,519; 6644 bytes
+        https://stellar.expert/explorer/testnet/tx/a3527c904a1ca123b13531dc1c81ba369fc803ad8658404f930974150d9442a3
+        fee 544,920 stroops, of which rent 523,094; 6644 bytes
   ok    Pay 1 XLM from A again (steady state)
-        https://stellar.expert/explorer/testnet/tx/e776a68c79fc8b7605170a91e5bd5e5769f15ad231f1f562be2955bff63d079b
-        fee 23,159 stroops, of which rent 1,333; 6644 bytes
+        https://stellar.expert/explorer/testnet/tx/fa811c6e462c781e06bcd0a7bc14a377fb9808229f2cd5242738e35351585e01
+        fee 23,158 stroops, of which rent 1,333; 6644 bytes
   check account A 5 → 3 XLM; recipient received 2 XLM
 
 Step 4. Hybrid mode, on a second account B: one rule that needs both keys
@@ -111,113 +117,113 @@ Step 4. Hybrid mode, on a second account B: one rule that needs both keys
   refused (do_check_auth). So a policy-free rule with two signers requires both.
   ...  (create and fund account B)
   ok    Pay 1 XLM from B, ed25519 key under rule 0 (first use)
-        https://stellar.expert/explorer/testnet/tx/27f521e085a6b80e16ecb5f81063f39450ec50b6e883c54f96880c658580a102
-        fee 523,775 stroops, of which rent 513,961; 1440 bytes
+        https://stellar.expert/explorer/testnet/tx/3468cc39454921fc6dab1d6f4e11d799bd53c1c0ebc617291599cb9e62cd0096
+        fee 525,327 stroops, of which rent 515,514; 1440 bytes
   ok    Pay 1 XLM from B, ed25519 key again (steady state)
-        https://stellar.expert/explorer/testnet/tx/8eead651450f69a59940aa42d0a88bc3a5cc6d0a48b1190a9431074ad225b974
-        fee 11,146 stroops, of which rent 1,333; 1440 bytes
+        https://stellar.expert/explorer/testnet/tx/779fe9f4ea1e4697612c4300446d6616f39378d48aecc327a142626abfbba499
+        fee 11,145 stroops, of which rent 1,333; 1440 bytes
   ok    Add rule 1 = [ed25519, ML-DSA-65], signed by the ed25519 key under rule 0
-        https://stellar.expert/explorer/testnet/tx/2183547cddc7086c688ee483142d4f8ab972c9fbd49fffed5923f5b253008ce8
-        fee 349,739 stroops, of which rent 332,674; 2120 bytes
+        https://stellar.expert/explorer/testnet/tx/f2420e97eb9834c07c31896ac45f33b7f99eac96cf0c716cf7868b6a91714e1d
+        fee 350,731 stroops, of which rent 333,667; 2120 bytes
         the signer map in each hybrid authorization holds the ed25519 signer, then the ML-DSA signer (host order of their verifier addresses)
   ok    refused: the ed25519 key alone under the hybrid rule
-        Error(Contract, #3002) = UnvalidatedContext, in simulation; nothing was sent
+        Error(Contract, #3002) = UnvalidatedContext, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    refused: the ML-DSA key alone under the hybrid rule
-        Error(Contract, #3002) = UnvalidatedContext, in simulation; nothing was sent
+        Error(Contract, #3002) = UnvalidatedContext, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    Pay 1 XLM from B, both keys under the hybrid rule (first use)
-        https://stellar.expert/explorer/testnet/tx/8fefbe4a933538fb440d76b313aceafd08eeca678d36a597633a4bb8e65fe067
-        fee 548,281 stroops, of which rent 525,297; 6992 bytes
+        https://stellar.expert/explorer/testnet/tx/46d4f826dcad238f89b323eb726954e55c651df23a6b426cb744b291486ba310
+        fee 549,865 stroops, of which rent 526,883; 6992 bytes
   ok    Pay 1 XLM from B, both keys again (steady state)
-        https://stellar.expert/explorer/testnet/tx/a2cf19a93002041f04c94e18a61e091e0b25922543c0774391615eb378de1afb
-        fee 24,316 stroops, of which rent 1,333; 6992 bytes
+        https://stellar.expert/explorer/testnet/tx/3092d8526147c46d4f50d2a2848d7890e6f83355c8de88d3a49808b4e39268b4
+        fee 24,314 stroops, of which rent 1,333; 6992 bytes
   ok    Remove rule 0 (ed25519 alone), signed by both keys under the hybrid rule
-        https://stellar.expert/explorer/testnet/tx/63e484e73821203fd0310d7336d91b682fe8a20cf4cd665c93e6aedee7044db7
+        https://stellar.expert/explorer/testnet/tx/40654cb822ddae9450929d31fda058c4afc9909c997dcc1ca6f47ba7d1af5b30
         fee 24,186 stroops, of which rent 1,333; 6712 bytes
   check account B has one rule left: the hybrid rule
   ok    refused: the ed25519 key alone under its old rule 0
-        Error(Contract, #3000) = ContextRuleNotFound, in simulation; nothing was sent
+        Error(Contract, #3000) = ContextRuleNotFound, Error(Auth, InvalidAction); in simulation; nothing was sent
 
 Step 5. Account A: retire the ed25519 key, so only the ML-DSA key remains
   ok    Remove rule 0 (ed25519), signed by the ML-DSA key under rule 1
-        https://stellar.expert/explorer/testnet/tx/3d734a127e70bf8b05dd541ae39340ba5fef7fe90da55cc34e366a9dce982669
-        fee 24,882 stroops, of which rent 1,333; 6564 bytes
+        https://stellar.expert/explorer/testnet/tx/56db075cfbdb2f8358c22cae45e0dab5bddc179f1f41ab79a47a2f78b5ec72d4
+        fee 24,880 stroops, of which rent 1,333; 6564 bytes
   check account A has one rule left: rule 1, the ML-DSA-65 key
   rotation took two transactions: step 2 added the ML-DSA rule, this one removed the ed25519 rule
   ok    refused: the ed25519 key under its old rule 0
-        Error(Contract, #3000) = ContextRuleNotFound, in simulation; nothing was sent
+        Error(Contract, #3000) = ContextRuleNotFound, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    refused: the ed25519 key under rule 1
-        Error(Contract, #3002) = UnvalidatedContext, in simulation; nothing was sent
+        Error(Contract, #3002) = UnvalidatedContext, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    Pay 1 XLM from A, ML-DSA key alone, after the retirement
-        https://stellar.expert/explorer/testnet/tx/c2e9e8f5a4aae09cc2b8870ae6aed20f02353ca68cfacda4f5a9b124530768c5
-        fee 23,159 stroops, of which rent 1,333; 6644 bytes
+        https://stellar.expert/explorer/testnet/tx/7a6da01038cf3ffbe05e53f86de17e40d1633eebfa7d54a11f852737bdb02d3e
+        fee 23,158 stroops, of which rent 1,333; 6644 bytes
 
 Step 6. Issuer: account A becomes the admin of a new asset, authorized by ML-DSA
-  issuer GA73Z2SPVCBKR34SYL75YA6ARWHE5RI6JDDPDM6M6IZO3CLITLSTW77W (new classic account), asset BWFUND, holder GCR3HTGXJVARIIZ5COFOCW5SNHLGEL2IH5GULOK64V4X4XG4ZXLM4K5P
+  issuer GAQT5AMNPJS4ZWWODKXEIRDEZSUMKEBZQK3D7HLGQPBP2OGUTI3IV62F (new classic account), asset BWFUND, holder GAP5DTBULFSNCYGVRBM6VEA6V33HVGI6VW6UHWWHT72AS77VDUVUZ2JD
   ok    Issuer sets AUTH_REVOCABLE and AUTH_CLAWBACK_ENABLED
-        https://stellar.expert/explorer/testnet/tx/21b6b5654a61b4ec7a802b1344944d0ac98151dd452716e133b581e3f20e5913
+        https://stellar.expert/explorer/testnet/tx/96acc5ddf7a2fe992c1219941125023e7c3e65d798c0dfb9cebca109f0d17d47
         fee 100 stroops; 208 bytes
   ok    Holder opens a BWFUND trustline
-        https://stellar.expert/explorer/testnet/tx/fa0e20128d1a2f0596becd1ccdc01d43f33f7a58e008e39d1771fff512b94785
+        https://stellar.expert/explorer/testnet/tx/68563c51ffe4ca91575a4b73ccada7ec315644ac05b298089bccd2b979389259
         fee 100 stroops; 228 bytes
   ok    Deploy the Stellar Asset Contract for BWFUND
-        https://stellar.expert/explorer/testnet/tx/740592c4c26ccc682f09747ac03859861861839c65c3ebc24eb12cda5b0c4162
-        fee 144,560 stroops, of which rent 141,565; 316 bytes
-        asset contract CCGKPWWJDQEMHLATXIGJQOYCKNWVZP32L4HXM4QS2LVVBWTUUDE5RXBJ
+        https://stellar.expert/explorer/testnet/tx/2c46a16befc7ac77ad4eb2ffbb1b2d4cdf92ed68a69dfae76e8a375ab32e745b
+        fee 144,987 stroops, of which rent 141,992; 316 bytes
+        asset contract CA4LAZ6PUWXFHHKSGGIHGQODN4U4N4LHEJE6II5YTDDJGOYY54CH7AHN
   ok    set_admin(account A), signed by the issuer as current admin
-        https://stellar.expert/explorer/testnet/tx/93585665058593cf4d9a85b6c59029190a3af347f2ed52060248a01eb4817899
+        https://stellar.expert/explorer/testnet/tx/e7668eeaee0a1a62a7e9a6ecbc5f51878c8844e4572cd5c92e5ca20579a47751
         fee 3,786 stroops; 460 bytes
   check the asset contract’s admin is now account A
   The issuer key is classical and still controls the classic side of the asset: it could issue
   with a classic payment, change trustline flags or claw back outside the contract. Lock it:
   ok    Issuer sets its master key weight to 0 (no other signers)
-        https://stellar.expert/explorer/testnet/tx/0c62ce412d814a40d469cb9d18ad8a2647fdf087c171dcf3e78ba2432be2e6e6
+        https://stellar.expert/explorer/testnet/tx/1a0c58e7a8d6a3c4f35542f0e7553949d61e6a8039267b03119409d3d202bb13
         fee 100 stroops; 208 bytes
   ok    refused: the locked issuer key tries to issue 1 BWFUND with a classic payment
-        txBadAuth, by the network; nothing was applied
+        txBadAuth; by the network; nothing was applied
   account A now administers the asset; each call below is authorized by the ML-DSA key alone (rule 1)
   ok    mint 1000 BWFUND to the holder
-        https://stellar.expert/explorer/testnet/tx/2fe0ea94b4cdcb0a5b2a26ecd4b74e8225a4e48ed282e6cc1f275bf59aace126
+        https://stellar.expert/explorer/testnet/tx/7df96c6006d00fc8168282afe0fd466d294fbcda7052d0660cd5fa1b10843c4a
         fee 21,484 stroops, of which rent 1,333; 6496 bytes
         holder: 1000 BWFUND, authorized
   ok    set_authorized(holder, false): freeze
-        https://stellar.expert/explorer/testnet/tx/005fa3c3ad8f60c0fd33a1621db89eeb203ae63dfcd75bb3a2829d4d7ab50407
+        https://stellar.expert/explorer/testnet/tx/d0150cda14aaa69bcf477f079c7ac5628603a8e60cc5f8310594f066f8c13977
         fee 22,390 stroops, of which rent 1,333; 6536 bytes
         holder: 1000 BWFUND, frozen (not authorized)
   ok    set_authorized(holder, true): unfreeze
-        https://stellar.expert/explorer/testnet/tx/dd86f09245b6d384e2380a86db2d2ade92bfa7d3c0b1580e5e4211d7420b061b
-        fee 21,483 stroops, of which rent 1,333; 6496 bytes
+        https://stellar.expert/explorer/testnet/tx/6616665b0d0abb18d079580978894d23507a2a6ae0a27ea8dac7b2c5f10d2ea3
+        fee 21,484 stroops, of which rent 1,333; 6496 bytes
         holder: 1000 BWFUND, authorized
   ok    clawback 250 BWFUND from the holder
-        https://stellar.expert/explorer/testnet/tx/e38f6ca2bc3eb8da25460d52692914e9137bc7e514a0a5a96f3fd9af1004af4e
-        fee 21,510 stroops, of which rent 1,333; 6504 bytes
+        https://stellar.expert/explorer/testnet/tx/7ca2a6576530268784560344222664ae03b228b23192261187b22337e62717c5
+        fee 21,512 stroops, of which rent 1,333; 6504 bytes
         holder: 750 BWFUND, authorized
 
 Step 7. Costs measured in this run
   ...
   Signing mode                Sig data (B)  Fee, steady (stroops)  Tx size (B)  Instructions  Fee, first use  Rent, first use
   --------------------------  ------------  ---------------------  -----------  ------------  --------------  ---------------
-  ed25519                               64                 11,146         1440     2,527,353         523,775          513,961
-  ML-DSA-44                           3732                 19,491         5112     3,664,946          19,491            1,333
-  ML-DSA-65                           5261                 23,159         6644     4,759,730         543,346          521,519
-  ML-DSA-87                           7219                 27,950         8600     6,523,095         548,137          521,519
-  hybrid ed25519 + ML-DSA-65          5325                 24,316         6992     6,088,515         548,281          525,297
+  ed25519                               64                 11,145         1440     2,526,655         525,327          515,514
+  ML-DSA-44                           3732                 19,490         5112     3,661,433          19,490            1,333
+  ML-DSA-65                           5261                 23,158         6644     4,756,217         544,920          523,094
+  ML-DSA-87                           7219                 27,949         8600     6,519,582         549,712          523,095
+  hybrid ed25519 + ML-DSA-65          5325                 24,314         6992     6,083,075         549,865          526,883
   ...
 
 Summary
-  verifier    CAKSFY2EM24TYDYIILLD2E2JQ6VHQ3MECYZQC4KSPSA6ARVOFFUUYQX6
-  account A   CDKHUZ3DIVUH6EXRX3JHGIKHWQOXANOWRV66PDQEBQ7HH7HTHOSQIN36 (ML-DSA-65 key only, after step 5)
-  account B   CDA6ATGQOVSTJ4ZUEVKW3B2MWDZJXZTBUSVNDE6MC2ZE7PCX2ME3SPT3 (hybrid rule only)
-  asset       BWFUND issued by GA73Z2SPVCBKR34SYL75YA6ARWHE5RI6JDDPDM6M6IZO3CLITLSTW77W (locked), contract CCGKPWWJDQEMHLATXIGJQOYCKNWVZP32L4HXM4QS2LVVBWTUUDE5RXBJ
+  verifier    CD2X5MSLOYWXHCV36IAGTPRD6WMNG2AAGQJXLOUSCIPXMDAFCXQN77R7
+  account A   CAAOUVXMJHPMMPOM2V6QRDJTEYIHS4XT7KYZ5QRPAL5PVS7UED4DQFD2 (ML-DSA-65 key only, after step 5)
+  account B   CDRI6Z43DBLFK4IXWSM3AQJZNTERKLBDZMRKHDWNGFPI2NMYC7QHFHVE (hybrid rule only)
+  asset       BWFUND issued by GAQT5AMNPJS4ZWWODKXEIRDEZSUMKEBZQK3D7HLGQPBP2OGUTI3IV62F (locked), contract CA4LAZ6PUWXFHHKSGGIHGQODN4U4N4LHEJE6II5YTDDJGOYY54CH7AHN
   refused     9 invalid authorizations
-  ...  (one row per transaction: 31 rows)
+  ...  (one row per transaction)
 
-Done in 89 s.
+Done in 78 s.
 ```
 
 Notes on the output:
 
 - Fees are what the network charged. Most of the large fees are rent; see [Costs](#costs).
-- Warm, with the verifier already built, the full run took 77 to 89 seconds in three runs, and `--quick` took 41 seconds. Testnet confirms a transaction about every 5 seconds.
+- Warm, with the verifier already built, full runs took 75 to 89 seconds, and `--quick` took 41 seconds. In a fresh clone, the first run took 95 seconds including the verifier build, and the second took 78. Testnet confirms a transaction about every 5 seconds.
 - Cold, the first run also builds the verifier, and the walkthrough streams that build's output. With Rust 1.91.1 already installed, an empty Cargo cache and an empty target directory, the build took 27 seconds on an Apple Silicon Mac, including downloading the crates. It produced the same Wasm hash as the warm builds. A machine without the pinned toolchain first downloads it through rustup; that download was not measured.
 - The verifier Wasm hash in the output is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first. An upload of an earlier 3847-byte build of the verifier through the same helper cost 11,065 stroops.
 
