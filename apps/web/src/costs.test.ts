@@ -1,33 +1,29 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseCostsMarkdown } from './costs';
+import { partsTotal, type CostData } from './costs';
 
-describe('docs/costs.md', () => {
-  it('parses the committed file', () => {
-    const md = readFileSync(new URL('../../../docs/costs.md', import.meta.url), 'utf8');
-    const t = parseCostsMarkdown(md);
-    expect(t.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(t.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(t.rows.map((r) => r.mode)).toEqual(['ed25519', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', 'hybrid ed25519 + ML-DSA-65']);
-    const ml65 = t.rows.find((r) => r.mode === 'ML-DSA-65')!;
-    expect(ml65.sigDataBytes).toBe(5261);
-    expect(ml65.feeSteady).toBeGreaterThan(0);
+const json = JSON.parse(readFileSync(new URL('../../../docs/costs.json', import.meta.url), 'utf8')) as CostData;
+const md = readFileSync(new URL('../../../docs/costs.md', import.meta.url), 'utf8');
+const group = (n: number) => n.toLocaleString('en-US');
+
+describe('docs/costs.json', () => {
+  it('names the run that docs/costs.md names', () => {
+    expect(md).toContain(`on ${json.date} (UTC), at commit \`${json.commit}\``);
+    expect(json.dirty).toBe(false);
   });
 
-  it('parses a table and rejects a file without one', () => {
-    const md = [
-      'Measured by `pnpm costs` on Stellar testnet on 2026-01-02 (UTC), at commit `abcdef0`.',
-      '```text',
-      'Signing mode  Sig data (B)  Fee, steady (stroops)  Tx size (B)  Instructions  Fee, first use  Rent, first use',
-      '------------  ------------  ---------------------  -----------  ------------  --------------  ---------------',
-      'hybrid a + b            10                  1,234          100     2,000,000           5,000            4,000',
-      '```',
-    ].join('\n');
-    expect(parseCostsMarkdown(md)).toEqual({
-      date: '2026-01-02',
-      commit: 'abcdef0',
-      rows: [{ mode: 'hybrid a + b', sigDataBytes: 10, feeSteady: 1234, txBytes: 100, instructions: 2_000_000, feeFirstUse: 5000, rentFirstUse: 4000 }],
-    });
-    expect(() => parseCostsMarkdown('nothing here')).toThrow();
+  it('holds the same rows as the docs/costs.md tables', () => {
+    expect(json.rows.map((r) => r.mode)).toEqual(['ed25519', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', 'hybrid ed25519 + ML-DSA-65']);
+    for (const r of json.rows) {
+      const line = md.split('\n').find((l) => l.startsWith(`${r.mode}  `) && l.includes(group(r.steady.feeCharged)));
+      expect(line, r.mode).toBeDefined();
+      expect(line).toContain(group(r.first.feeCharged));
+      expect(md).toContain(r.steady.hash);
+      expect(md).toContain(r.first.hash);
+    }
+  });
+
+  it('has fee parts that add up to the fee charged', () => {
+    for (const r of json.rows) expect(partsTotal(r.steady.parts), r.mode).toBe(r.steady.feeCharged);
   });
 });
