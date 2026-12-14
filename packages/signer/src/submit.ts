@@ -86,6 +86,8 @@ export class TransactionError extends Error {
   constructor(
     message: string,
     readonly hash: string,
+    /** The transaction result code, e.g. `txBadAuth` or `txFailed`, when there is one. */
+    readonly resultCode?: string,
   ) {
     super(message);
     this.name = 'TransactionError';
@@ -197,7 +199,7 @@ export async function submitTransaction(
   }
   if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') {
     const code = sent.status === 'ERROR' ? sent.errorResult?.result.type : 'TRY_AGAIN_LATER';
-    throw new TransactionError(`transaction rejected by the RPC: ${String(code)}`, hashHex);
+    throw new TransactionError(`transaction rejected by the RPC: ${String(code)}`, hashHex, code);
   }
 
   // Poll until the deadline. A transient RPC error does not end the wait;
@@ -228,7 +230,7 @@ export async function submitTransaction(
       };
     }
     if (got.status === rpc.Api.GetTransactionStatus.FAILED) {
-      throw new TransactionError(`transaction failed: ${got.resultXdr.result.type}`, hashHex);
+      throw new TransactionError(`transaction failed: ${got.resultXdr.result.type}`, hashHex, got.resultXdr.result.type);
     }
     if (Date.now() > deadline) {
       const detail = lastError === undefined ? '' : `; an earlier RPC error: ${String(lastError)}`;

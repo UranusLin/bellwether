@@ -58,9 +58,8 @@ describe('walkthrough on testnet', () => {
     expect(issuer.signers).toEqual([]);
   });
 
-  it('refuses each invalid authorization with the expected error', () => {
-    const byName = Object.fromEntries(result.negativeChecks.map((c) => [c.name, c.observed]));
-    expect(byName).toMatchObject({
+  it('refuses each invalid authorization, and the failure reports the expected error', () => {
+    const expected: Record<string, string> = {
       'the ML-DSA key cannot pay before its rule exists': 'Error(Contract, #3000)',
       'the ML-DSA key cannot use the ed25519 rule 0': 'Error(Contract, #3002)',
       'a corrupted ML-DSA signature': 'Error(Crypto, InvalidInput)',
@@ -69,8 +68,10 @@ describe('walkthrough on testnet', () => {
       'the ed25519 key alone under its old rule 0': 'Error(Contract, #3000)',
       'the ed25519 key under its old rule 0': 'Error(Contract, #3000)',
       'the ed25519 key under rule 1': 'Error(Contract, #3002)',
-    });
-    expect(Object.entries(byName).find(([n]) => n.startsWith('the locked issuer key'))?.[1]).toBe('txBadAuth');
+      'the locked issuer key tries to issue 1 BWFUND with a classic payment': 'txBadAuth',
+    };
+    expect(result.negativeChecks.map((c) => c.name).sort()).toEqual(Object.keys(expected).sort());
+    for (const c of result.negativeChecks) expect(c.observed, c.name).toContain(expected[c.name]);
   });
 
   it('step 7: measures all five signing modes, with warm ML-DSA transfers under 100,000 stroops', () => {

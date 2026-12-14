@@ -25,8 +25,13 @@ import type { Upstream } from './upstream.js';
 
 export interface NegativeCheck {
   readonly name: string;
-  /** The error that refused the attempt, e.g. `Error(Contract, #3002)` or `txBadAuth`. */
-  readonly observed: string;
+  /** The error the check requires, e.g. `Error(Contract, #3002)` or `txBadAuth`. */
+  readonly expected: string;
+  /**
+   * What the failure actually reported: the host errors found in the
+   * simulation's diagnostic events, or the transaction result code.
+   */
+  readonly observed: readonly string[];
 }
 
 export class Lane {
@@ -95,7 +100,7 @@ export class Lane {
       await prepareInvocation({ network: this.network, source: this.payer, operation, authorizations });
     } catch (e) {
       if (e instanceof SimulationError && e.includes(expected)) {
-        this.refused(name, expected, 'in simulation; nothing was sent');
+        this.refused(name, expected, e.errors.length > 0 ? e.errors : [e.detail.split('\n', 1)[0] ?? ''], 'in simulation; nothing was sent');
         return;
       }
       throw new Error(`negative check "${name}" failed with an unexpected error (expected ${expected}): ${String(e)}`);
@@ -108,8 +113,8 @@ export class Lane {
     try {
       await submitTransaction(this.network, await this.classicTx(source, operations));
     } catch (e) {
-      if (e instanceof TransactionError && e.message.includes(expected)) {
-        this.refused(name, expected, 'by the network; nothing was applied');
+      if (e instanceof TransactionError && e.resultCode === expected) {
+        this.refused(name, expected, [e.resultCode], 'by the network; nothing was applied');
         return;
       }
       throw new Error(`negative check "${name}" failed with an unexpected error (expected ${expected}): ${String(e)}`);
@@ -117,11 +122,14 @@ export class Lane {
     throw new Error(`negative check "${name}" was accepted, but it must be refused`);
   }
 
-  private refused(name: string, error: string, where: string): void {
-    const named = smartAccountErrorName(error);
-    this.negativeChecks.push({ name, observed: error });
+  private refused(name: string, expected: string, observed: readonly string[], where: string): void {
+    this.negativeChecks.push({ name, expected, observed });
+    const shown = observed.map((o) => {
+      const named = smartAccountErrorName(o);
+      return named ? `${o} = ${named}` : o;
+    });
     this.print(`  ok    refused: ${name}`);
-    this.print(`        ${error}${named ? ` = ${named}` : ''}, ${where}`);
+    this.print(`        ${shown.join(', ')}; ${where}`);
   }
 
   read(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
