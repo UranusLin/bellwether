@@ -147,6 +147,7 @@ cargo clippy --all-targets -- -D warnings
 stellar contract build           # builds target/wasm32v1-none/release/bellwether_verifier.wasm
 scripts/inspect-wasm.sh          # prints the Wasm size and contract interface
 scripts/smoke-testnet.sh         # testnet only: deploy and verify one good and one bad signature
+pnpm verify-sets                 # testnet only: deploy and verify one ML-DSA-44, -65 and -87 signature each
 ```
 
 The smoke script creates and funds a CLI identity named `bellwether-dev` through Friendbot if it does not exist yet.
@@ -170,6 +171,8 @@ An OpenZeppelin smart account stores an external signer as `Signer::External(ver
 
 The tag is part of the stored key, so a signature cannot choose a weaker parameter set than the one the owner registered. The fixed context string keeps these signatures separate from any other use of the same ML-DSA key.
 
+`canonicalize_key` checks only the length and the tag of the key data. Key data whose tag does not match the hashed key is accepted at registration but can never verify. One example is tag 44 over the hash of an ML-DSA-65 public key. Build key data with `keyData(publicKey, set)` from `@bellwether/signer`, which checks the public key length against the set.
+
 `verify` returns `true` or traps, as OpenZeppelin's own verifiers do:
 
 - Malformed input traps with a typed `VerifierError`.
@@ -181,6 +184,7 @@ Either way the account's authorization fails.
 
 - **The outer transaction is not post-quantum.** The transaction envelope, its source account and the fee payer are still signed with Ed25519. Bellwether protects what the smart account authorizes. It does not protect the classic account that submits the transaction.
 - **Unaudited.** The verifier has not been audited. Use it on testnet only.
+- **The digest does not name the verifier or the key.** The account's auth digest binds the account address, the Soroban authorization payload and the context rule ids. It does not bind the verifier address or the key data. A signature could therefore also be checked through another deployment of this verifier. Replaying it there would still need the same account, the same Soroban payload (including its nonce and expiry) and the same rule ids. That account must also have registered the same key hash under that other deployment.
 - **Large signatures.** Every authorization carries the public key and the signature, 3.7 to 7.2 KB. This adds to transaction size and fees.
 
 ## License
