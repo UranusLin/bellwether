@@ -5,6 +5,8 @@
  * account C made here.
  */
 import { generateMlDsaKey, mlDsaSigner, sizes, type TransactionOutcome } from '@bellwether/signer';
+import type { rpc } from '@stellar/stellar-sdk';
+import { feeBreakdown, fetchFeeConfig, type FeeBreakdown } from './fees.js';
 import { PAYMENT_STROOPS } from './config.js';
 import { Lane, transfer, units } from './lane.js';
 import type { Section } from './log.js';
@@ -17,6 +19,9 @@ export interface CostRow {
   readonly sigDataBytes: number;
   readonly first: TransactionOutcome;
   readonly steady: TransactionOutcome;
+  /** The fee of each transfer split into its parts, read back from the network. */
+  readonly firstFees: FeeBreakdown;
+  readonly steadyFees: FeeBreakdown;
 }
 
 export async function scratchAccountC(lane: Lane, section: Section, ctx: { verifier: string; sac: string }) {
@@ -40,20 +45,31 @@ export async function scratchAccountC(lane: Lane, section: Section, ctx: { verif
   return { m44, m87 };
 }
 
-export function costRows(p: {
-  ed25519: readonly TransactionOutcome[];
-  m44: readonly TransactionOutcome[];
-  m65: readonly TransactionOutcome[];
-  m87: readonly TransactionOutcome[];
-  hybrid: readonly TransactionOutcome[];
-}): CostRow[] {
-  const row = (mode: string, sigDataBytes: number, o: readonly TransactionOutcome[]): CostRow => ({ mode, sigDataBytes, first: o[0]!, steady: o[1]! });
+export async function costRows(
+  server: rpc.Server,
+  p: {
+    ed25519: readonly TransactionOutcome[];
+    m44: readonly TransactionOutcome[];
+    m65: readonly TransactionOutcome[];
+    m87: readonly TransactionOutcome[];
+    hybrid: readonly TransactionOutcome[];
+  },
+): Promise<CostRow[]> {
+  const cfg = await fetchFeeConfig(server);
+  const row = async (mode: string, sigDataBytes: number, o: readonly TransactionOutcome[]): Promise<CostRow> => ({
+    mode,
+    sigDataBytes,
+    first: o[0]!,
+    steady: o[1]!,
+    firstFees: await feeBreakdown(server, cfg, o[0]!.hash),
+    steadyFees: await feeBreakdown(server, cfg, o[1]!.hash),
+  });
   return [
-    row('ed25519', 64, p.ed25519),
-    row('ML-DSA-44', sizes(44).sigData, p.m44),
-    row('ML-DSA-65', sizes(65).sigData, p.m65),
-    row('ML-DSA-87', sizes(87).sigData, p.m87),
-    row('hybrid ed25519 + ML-DSA-65', 64 + sizes(65).sigData, p.hybrid),
+    await row('ed25519', 64, p.ed25519),
+    await row('ML-DSA-44', sizes(44).sigData, p.m44),
+    await row('ML-DSA-65', sizes(65).sigData, p.m65),
+    await row('ML-DSA-87', sizes(87).sigData, p.m87),
+    await row('hybrid ed25519 + ML-DSA-65', 64 + sizes(65).sigData, p.hybrid),
   ];
 }
 
@@ -73,16 +89,74 @@ export function costTable(rows: readonly CostRow[]): string {
   );
 }
 
-export const COST_NOTES = [
-  'Each row is a 1 XLM transfer out of a smart account through the native asset contract, paid by a',
-  'separate fee payer. "Steady" is the second identical transfer. Instructions are the budget declared',
-  'from the enforcing simulation, not a measurement.',
-  '',
-  '"First use" is the first transfer under that rule. Its rent is what the network reported for that',
-  'transaction. In this account code it comes from extend_ttl calls: when the account reads a',
-  'rule\'s and its signers\' storage entries during authorization, it extends their time to live to',
-  '30 days (stellar-accounts v0.8.0, get_persistent_entry). New entries start with a shorter TTL, so',
-  'the first authorization under a rule pays for that extension. Later reads extend again only once',
-  'the remaining TTL falls below 29 days. ML-DSA-44 shows no first-use rent here because its rule',
-  'was already extended when that key signed the transaction that added the ML-DSA-87 rule.',
-];
+/** The steady-state fee of each signing mode, split into its parts. */
+export function breakdownTable(rows: readonly CostRow[]): string {
+  return table(
+    ['Signing mode', 'Tx size', 'CPU', 'Ledger entries', 'Ledger bytes', 'Events', 'Rent', 'Inclusion', 'Total'],
+    rows.map((r) => {
+      const f = r.steadyFees;
+      const p = f.parts;
+      return [
+        r.mode,
+        formatStroops(p.historical + p.bandwidth),
+        formatStroops(p.instructions),
+        formatStroops(p.readEntries + p.writeEntries),
+        formatStroops(p.readBytes + p.writeBytes),
+        formatStroops(f.eventsAndReturn),
+        formatStroops(f.rent),
+        formatStroops(f.inclusion),
+        formatStroops(f.feeCharged),
+      ];
+    }),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+}
+
+const describeTtl = (f: FeeBreakdown) =>
+  f.ttl.map((t) => `${t.kind} ${t.entry}, live until +${formatStroops(BigInt(t.liveForLedgers))}`).join('; ');
+
+/** Notes printed under the tables, from what this run measured. */
+export function costNotes(rows: readonly CostRow[]): string[] {
+  const all = rows.flatMap((r) => [r.steadyFees, r.firstFees]);
+  const mismatched = all.filter((f) => !f.partsMatch);
+  const steadyRents = [...new Set(rows.map((r) => formatStroops(r.steadyFees.rent)))];
+  const steadyTtlOnlyNonce = rows.every((r) => r.steadyFees.ttl.length === 1 && r.steadyFees.ttl[0]!.entry === 'temporary nonce' && r.steadyFees.ttl[0]!.kind === 'created');
+  const nonceOffsets = [...new Set(all.flatMap((f) => f.ttl.filter((t) => t.entry === 'temporary nonce').map((t) => t.liveForLedgers)))];
+  const lines = [
+    'Each row is a 1 XLM transfer out of a smart account through the native asset contract, paid by a',
+    'separate fee payer. "Steady" is the second identical transfer. Instructions are the budget declared',
+    'from the enforcing simulation, not a measurement.',
+    '',
+    'Fee parts, in stroops. The non-refundable resource fee is recomputed from testnet\'s fee settings',
+    'and the declared resources of each transaction (soroban-env-host fees.rs):',
+    '- "Tx size": the historical and bandwidth fees, both proportional to the envelope size.',
+    '- "CPU": the declared instructions. "Ledger entries" and "Ledger bytes": entries and bytes read',
+    '  from disk and written.',
+    '- "Events": the refundable fee minus rent (contract events and the return value).',
+    '- "Rent": as the network reported it. "Inclusion": the rest of the fee charged.',
+    mismatched.length === 0
+      ? `For all ${all.length} transfers in this run, the recomputed parts add up exactly to the non-refundable fee charged.`
+      : `For ${mismatched.length} of ${all.length} transfers the recomputed parts do not add up to the fee charged: ${mismatched
+          .map((f) => `${f.hash.slice(0, 8)}… off by ${formatStroops(f.nonRefundableCharged - (f.parts.instructions + f.parts.readEntries + f.parts.writeEntries + f.parts.readBytes + f.parts.writeBytes + f.parts.historical + f.parts.bandwidth))}`)
+          .join(', ')}.`,
+    '',
+    `Rent in the steady state (${steadyRents.join(' or ')} stroops). ${
+      steadyTtlOnlyNonce
+        ? 'In every steady transfer the metadata shows one TTL change:'
+        : 'The steady transfers include other TTL changes; one is'
+    }`,
+    'a new temporary nonce entry, which the network writes for each address authorization to stop it being',
+    `replayed. It is live until ${nonceOffsets.map((n) => `+${n}`).join(' or ')} ledgers after the transaction's ledger: ${nonceOffsets
+      .map((n) => n + 1)
+      .join(' or ')} ledgers`,
+    "in all, testnet's minimum TTL for temporary entries (about an hour). No other entry's TTL changes.",
+    '',
+    'Rent on first use. The metadata lists these TTL changes ("+N": ledgers after the transaction\'s):',
+    ...rows.map((r) => `- ${r.mode}: ${describeTtl(r.firstFees)}`),
+    'Extending entries an account read during authorization to 518,400 ledgers (30 days) is consistent',
+    'with the TTL extension in get_persistent_entry (OpenZeppelin stellar-accounts v0.8.0,',
+    'packages/accounts/src/smart_account/storage.rs), which extends an entry to 30 days when its TTL is',
+    'below 29 days. The metadata gives the rent total, not the rent per entry.',
+  ];
+  return lines;
+}

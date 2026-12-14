@@ -14,7 +14,7 @@
 import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-sdk';
 import { toHex, type Network } from '@bellwether/signer';
 import { NETWORK_PASSPHRASE, RPC_URL } from './config.js';
-import { costRows, costTable, COST_NOTES, scratchAccountC, type CostRow } from './costs.js';
+import { breakdownTable, costNotes, costRows, costTable, scratchAccountC, type CostRow } from './costs.js';
 import { prepareIssuer, type IssuedAsset } from './issuer.js';
 import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
@@ -142,11 +142,14 @@ export async function runWalkthrough(
     if (full) {
       const b = (await taskB)!;
       const c = (await taskC)!;
-      costs = costRows({ ed25519: b.ed25519Payments, m44: c.m44, m65: a.mlDsaPayments, m87: c.m87, hybrid: b.hybridPayments });
+      costs = await costRows(server, { ed25519: b.ed25519Payments, m44: c.m44, m65: a.mlDsaPayments, m87: c.m87, hybrid: b.hybridPayments });
       s7!.print('');
       for (const line of costTable(costs).split('\n')) s7!.print(`  ${line}`);
       s7!.print('');
-      for (const line of COST_NOTES) s7!.print(`  ${line}`);
+      s7!.print('  Steady-state fee by part (stroops):');
+      for (const line of breakdownTable(costs).split('\n')) s7!.print(`  ${line}`);
+      s7!.print('');
+      for (const line of costNotes(costs)) s7!.print(`  ${line}`);
       s7!.finish();
     }
 
