@@ -257,6 +257,7 @@ fn verify_native(
 
 /// Converts `bytes` to a fixed-length value, trapping with
 /// [`VerifierError::SigDataLength`] on a length mismatch.
+// Defensive: `verify` checks the lengths first, so this trap is unreachable from it.
 fn fixed<const N: usize>(e: &Env, bytes: &Bytes) -> BytesN<N> {
     BytesN::try_from(bytes).unwrap_or_else(|_| panic_with_error!(e, VerifierError::SigDataLength))
 }
