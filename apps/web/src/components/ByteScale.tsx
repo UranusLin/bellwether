@@ -6,38 +6,43 @@ import { ML_DSA_65_SIG_DATA, SIZES } from '../sizes';
 
 const MAX = Math.max(...[...STORED, ...SENT].map(total));
 
+/** How long after load the figure may still start its one animation. */
+const ANIMATE_WITHIN_MS = 800;
+
 /**
  * The page's figure: what each kind of key puts on chain, every bar on one
- * shared byte scale. The bars draw once, when the figure first scrolls into
- * view (not at all with reduced motion).
+ * shared byte scale. The bars are drawn at full length from the start. If
+ * motion is allowed and the figure is in view within a moment of loading,
+ * they grow once; otherwise they simply stay drawn, so a screenshot or a
+ * printout always shows them.
  */
 export function ByteScale() {
   const ref = useRef<HTMLElement>(null);
-  const [revealed, setRevealed] = useState(false);
+  const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     const el = ref.current;
-    if (el === null || typeof IntersectionObserver === 'undefined') {
-      setRevealed(true);
-      return;
-    }
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (el === null || reduced || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setRevealed(true);
-          io.disconnect();
-        }
+        if (entries.some((e) => e.isIntersecting)) setPlaying(true);
+        io.disconnect();
       },
       { threshold: 0.35 },
     );
     io.observe(el);
-    return () => io.disconnect();
+    const timer = setTimeout(() => io.disconnect(), ANIMATE_WITHIN_MS);
+    return () => {
+      clearTimeout(timer);
+      io.disconnect();
+    };
   }, []);
 
   const capAt = (SIZES.accountKeyDataCap / MAX) * 100;
 
   return (
-    <figure className={`scale${revealed ? ' is-revealed' : ''}`} ref={ref} aria-labelledby="scale-title">
+    <figure className={`scale${playing ? ' is-playing' : ''}`} ref={ref} aria-labelledby="scale-title">
       <h2 id="scale-title" className="section-title">
         What gets written on chain, drawn to scale
       </h2>
