@@ -29,8 +29,10 @@ import {
   ed25519Signer,
   generateMlDsaKey,
   mlDsaSigner,
+  AccountNotFoundError,
+  isTransientError,
+  loadAccount,
   prepareInvocation,
-  submitTransaction,
   signersToScVal,
   simulateRead,
   sizes,
@@ -38,8 +40,6 @@ import {
   toHex,
   withRetry,
   withRpcRetry,
-  type AccountAuthorization,
-  type AccountSigner,
   type Network,
 } from '@bellwether/signer';
 import { wasmBase64, wasmSha256 } from 'virtual:verifier-wasm';
@@ -53,8 +53,8 @@ import {
 } from '../config';
 import { xlm } from '../format';
 import type { StepId } from '../ledger';
-import { decideResume } from './resume';
-import type { AccountFacts, Phase, Refusal, Rule, RuleSigner, SessionFacts, StepResult, TxRecord } from '../types';
+import { Sender, type Authorization, type Named, type Report } from './sender';
+import type { AccountFacts, Refusal, Rule, RuleSigner, SessionFacts, StepResult, TxRecord } from '../types';
 
 export const NOT_FOUND = 'Error(Contract, #3000)';
 export const UNVALIDATED = 'Error(Contract, #3002)';
@@ -65,6 +65,8 @@ export class StepFailure extends Error {
   constructor(
     message: string,
     readonly partial: StepResult,
+    /** True when the step stopped because it was aborted. */
+    readonly aborted = false,
   ) {
     super(message);
     this.name = 'StepFailure';
@@ -76,26 +78,29 @@ export class PrerequisiteMissing extends Error {
   override name = 'PrerequisiteMissing';
 }
 
-type Report = (phase: Phase) => void;
-
-interface Named {
-  readonly label: string;
-  readonly signer: AccountSigner;
+/** Friendbot answered HTTP 429 on every attempt. */
+export class FriendbotRateLimited extends Error {
+  constructor() {
+    super('Friendbot is rate-limiting new accounts; wait a minute and try again.');
+    this.name = 'FriendbotRateLimited';
+  }
 }
 
-/** A transaction signed and submitted but not yet confirmed. */
-interface Pending {
-  readonly hash: string;
-  /** The transaction's upper time bound, in seconds since the epoch. */
-  readonly maxTime: number;
-  readonly sigBytes: number | null;
-  readonly signedBy: string;
+/** Another step is already running in this session. */
+export class SessionBusy extends Error {
+  constructor() {
+    super('Another step is still running; wait for it to finish.');
+    this.name = 'SessionBusy';
+  }
 }
 
-/** What callers of send() use from a confirmed transaction. */
-interface Sent {
-  readonly hash: string;
-  readonly returnValue: xdr.ScVal | undefined;
+export interface SessionOptions {
+  /** The RPC to use; a stub in tests. */
+  readonly network?: Network;
+  /** Milliseconds since the epoch; replaceable for tests. */
+  readonly now?: () => number;
+  /** Waits between Friendbot attempts; replaceable for tests. */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 interface Recorder {
@@ -117,10 +122,13 @@ export class Session {
   private readonly classicalB = Keypair.random();
   private readonly mlDsaB = generateMlDsaKey(65);
 
+  private readonly sender: Sender;
+  private readonly sleep: (ms: number) => Promise<void>;
   /** The step now running; with a label it keys each send. */
   private step: StepId = 'setup';
-  private readonly pending = new Map<string, Pending>();
-  private readonly completed = new Map<string, { readonly record: TxRecord; readonly sent: Sent }>();
+  /** Set while a step runs; aborting it stops the step before its next network call. */
+  private signal: AbortSignal = new AbortController().signal;
+  private running = false;
   private payBefore: bigint | undefined;
   private verifier: string | undefined;
   private verifierCode: SessionFacts['verifierCode'];
@@ -137,8 +145,10 @@ export class Session {
   private hybridRule0Removed = false;
   private retireDone = false;
 
-  constructor(rpcUrl: string = RPC_URL) {
-    this.network = { server: new rpc.Server(rpcUrl), networkPassphrase: Networks.TESTNET };
+  constructor(opts: SessionOptions = {}) {
+    this.network = opts.network ?? { server: new rpc.Server(RPC_URL), networkPassphrase: Networks.TESTNET };
+    this.sender = new Sender(this.network, this.payer, opts.now === undefined ? {} : { now: opts.now });
+    this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     const computed = toHex(hash(this.wasm));
     if (computed !== wasmSha256) throw new Error(`bundled verifier Wasm hash ${computed} differs from the build-time hash ${wasmSha256}`);
   }
@@ -166,7 +176,21 @@ export class Session {
     };
   }
 
-  async run(step: StepId, report: Report): Promise<StepResult> {
+  /** True while a step is running. */
+  get busy(): boolean {
+    return this.running;
+  }
+
+  /**
+   * Runs one step. Only one step runs at a time: a second call while one is
+   * running is refused with {@link SessionBusy} and changes nothing. Aborting
+   * `signal` stops the step before its next network call; a call already in
+   * flight is not recalled.
+   */
+  async run(step: StepId, report: Report, signal: AbortSignal = new AbortController().signal): Promise<StepResult> {
+    if (this.running) throw new SessionBusy();
+    this.running = true;
+    this.signal = signal;
     const started = performance.now();
     this.step = step;
     const rec: Recorder = { txs: [], refusals: [], checks: [] };
@@ -175,7 +199,9 @@ export class Session {
       await this.steps[step](rec, report);
       return result();
     } catch (e) {
-      throw new StepFailure(describeError(e), result());
+      throw new StepFailure(describeError(e), result(), signal.aborted);
+    } finally {
+      this.running = false;
     }
   }
 
@@ -194,7 +220,7 @@ export class Session {
   private async setup(rec: Recorder, report: Report): Promise<void> {
     if (!this.fundedPayer) {
       report({ kind: 'fund', text: 'Asking Friendbot to fund the fee payer…' });
-      await this.fund(this.payer.publicKey());
+      await this.fund(this.payer.publicKey(), report);
       this.fundedPayer = true;
       rec.checks.push('Friendbot funded the fee payer with test XLM.');
     }
@@ -402,115 +428,18 @@ export class Session {
     return this.transfer(account, this.payer.publicKey(), PAYMENT_STROOPS);
   }
 
-  /**
-   * Simulates, signs and sends one transaction, with live phases. The RPC
-   * calls retry transport errors (in @bellwether/signer); a refused
-   * simulation is not retried.
-   *
-   * Each send is keyed by its step and label, so running a step again never
-   * sends the same action twice: an action that already succeeded returns
-   * its earlier result, and one whose transaction was submitted but not
-   * confirmed is looked up on chain first (see resume.ts).
-   */
+  /** Sends one transaction through the {@link Sender}, which never applies an action twice. */
   private async send(
     rec: Recorder,
     report: Report,
     label: string,
     operation: xdr.Operation,
-    auth: readonly { account: string; contextRuleIds: number; signers: readonly Named[] }[],
+    auth: readonly Authorization[],
     signedBy?: string,
-  ): Promise<Sent> {
-    const key = `${this.step}:${label}`;
-    const signers = signedBy ?? auth.flatMap((a) => a.signers.map((s) => s.label)).join(' + ');
-
-    const done = this.completed.get(key);
-    if (done !== undefined) {
-      rec.txs.push(done.record);
-      return done.sent;
-    }
-
-    const earlier = this.pending.get(key);
-    if (earlier !== undefined) {
-      const landed = await this.resolveEarlier(report, label, earlier);
-      if (landed !== undefined) {
-        const record: TxRecord = { label, ...landed.facts, sigBytes: earlier.sigBytes, signedBy: earlier.signedBy };
-        this.finish(key, rec, record, landed.sent);
-        return landed.sent;
-      }
-    }
-
-    let sigBytes: number | null = null;
-    const authorizations: AccountAuthorization[] = auth.map((a) => ({
-      account: a.account,
-      contextRuleIds: a.contextRuleIds,
-      signers: a.signers.map((n) => ({
-        signer: n.signer.signer,
-        sign: async (digest: Uint8Array) => {
-          report({ kind: 'sign', text: `Signing the account’s auth digest with ${n.label}…` });
-          const sig = await n.signer.sign(digest);
-          sigBytes = (sigBytes ?? 0) + sig.length;
-          return sig;
-        },
-      })),
-    }));
-    report({ kind: 'simulate', text: `${label}: simulating…` });
-    const prepared = await prepareInvocation({ network: this.network, source: this.payer, operation, authorizations });
-    const tx = prepared.transaction;
-    tx.sign(this.payer);
-    const hashHex = toHex(tx.hash());
-    this.pending.set(key, { hash: hashHex, maxTime: Number(tx.timeBounds?.maxTime ?? 0), sigBytes, signedBy: signers });
-    report({ kind: 'submit', text: `${label}: submitted, waiting for the ledger to close…` });
-    const outcome = await submitTransaction(this.network, tx, prepared.resources);
-    const record: TxRecord = {
-      label,
-      hash: outcome.hash,
-      feeCharged: outcome.feeCharged,
-      rentFeeCharged: outcome.rentFeeCharged,
-      envelopeBytes: outcome.envelopeBytes,
-      sigBytes,
-      signedBy: signers,
-    };
-    const sent: Sent = { hash: outcome.hash, returnValue: outcome.returnValue };
-    this.finish(key, rec, record, sent);
-    return sent;
-  }
-
-  private finish(key: string, rec: Recorder, record: TxRecord, sent: Sent): void {
-    this.pending.delete(key);
-    this.completed.set(key, { record, sent });
+  ): Promise<{ hash: string; returnValue: xdr.ScVal | undefined }> {
+    const { record, sent } = await this.sender.send(`${this.step}:${label}`, label, operation, auth, report, this.signal, signedBy);
     rec.txs.push(record);
-  }
-
-  /**
-   * Finds out what became of a transaction an earlier attempt submitted.
-   * Returns its result if it landed, or undefined if a new one must be sent.
-   */
-  private async resolveEarlier(
-    report: Report,
-    label: string,
-    earlier: Pending,
-  ): Promise<{ sent: Sent; facts: Pick<TxRecord, 'hash' | 'feeCharged' | 'rentFeeCharged' | 'envelopeBytes'> } | undefined> {
-    for (;;) {
-      report({ kind: 'check', text: `${label}: checking whether the earlier attempt ${earlier.hash.slice(0, 8)}… landed…` });
-      const got = await withRpcRetry(() => this.network.server.getTransaction(earlier.hash));
-      const decision = decideResume(got.status, Date.now() / 1000, earlier.maxTime);
-      if (decision === 'resend') return undefined;
-      if (decision === 'reuse' && got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
-        const meta = got.resultMetaXdr;
-        const ext = meta.type === 'v4' || meta.type === 'v3' ? meta.value.sorobanMeta?.ext : undefined;
-        return {
-          sent: { hash: earlier.hash, returnValue: got.returnValue },
-          facts: {
-            hash: earlier.hash,
-            feeCharged: BigInt(got.resultXdr.feeCharged),
-            rentFeeCharged: ext?.type === 'v1' ? BigInt(ext.v1.rentFeeCharged) : undefined,
-            envelopeBytes: got.envelopeXdr.toXDR().length,
-          },
-        };
-      }
-      report({ kind: 'check', text: `${label}: the earlier attempt is not on chain yet; waiting until it lands or expires…` });
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-    }
+    return sent;
   }
 
   /** Signs the call and requires the testnet RPC's enforcing simulation to refuse it with `expected`. Nothing is sent. */
@@ -522,6 +451,7 @@ export class Session {
     operation: xdr.Operation,
     auth: readonly { account: string; contextRuleIds: number; signers: readonly Named[] }[],
   ): Promise<void> {
+    this.signal.throwIfAborted();
     report({ kind: 'refuse', text: `${label}: signing and asking testnet to check it…` });
     const authorizations = auth.map((a) => ({ account: a.account, contextRuleIds: a.contextRuleIds, signers: a.signers.map((n) => n.signer) }));
     let error: unknown;
@@ -542,32 +472,57 @@ export class Session {
     });
   }
 
-  private async fund(id: string): Promise<void> {
+  /**
+   * Funds a new account through Friendbot. Transport errors and HTTP 429
+   * are retried with growing waits, shown as a status; if Friendbot is
+   * still rate-limiting after the last attempt, says so.
+   */
+  private async fund(id: string, report: Report): Promise<void> {
     const { server } = this.network;
-    await withRetry(
-      async () => {
-        try {
-          await server.fundAddress(id);
-        } catch (e) {
-          // A first attempt may have succeeded with its response lost.
-          if (await this.accountExists(id)) return;
-          throw e;
-        }
-      },
-      { attempts: 4, initialDelayMs: 2000 },
-    );
+    try {
+      await withRetry(
+        async () => {
+          this.signal.throwIfAborted();
+          try {
+            await server.fundAddress(id);
+          } catch (e) {
+            // A first attempt may have succeeded with its response lost.
+            if (await this.accountExists(id)) return;
+            throw e;
+          }
+        },
+        {
+          attempts: 4,
+          initialDelayMs: 4000,
+          retryable: (e) => isRateLimited(e) || isTransientError(e),
+          sleep: this.sleep,
+          onRetry: (e, _attempt, delayMs) =>
+            report({
+              kind: 'fund',
+              text: isRateLimited(e)
+                ? `Waiting for Friendbot, which is rate-limiting new accounts; trying again in ${Math.round(delayMs / 1000)} s…`
+                : `Waiting for Friendbot; trying again in ${Math.round(delayMs / 1000)} s…`,
+            }),
+        },
+      );
+    } catch (e) {
+      if (isRateLimited(e)) throw new FriendbotRateLimited();
+      throw e;
+    }
   }
 
   private async accountExists(id: string): Promise<boolean> {
     try {
-      await this.network.server.getAccount(id);
+      await loadAccount(this.network, id);
       return true;
-    } catch {
-      return false;
+    } catch (e) {
+      if (e instanceof AccountNotFoundError) return false;
+      throw e;
     }
   }
 
   private async wasmInstalled(hex: string): Promise<boolean> {
+    this.signal.throwIfAborted();
     try {
       await withRpcRetry(() => this.network.server.getContractWasmByHash(fromHex(hex)));
       return true;
@@ -578,6 +533,7 @@ export class Session {
   }
 
   private async contractWasmHash(contract: string): Promise<string | undefined> {
+    this.signal.throwIfAborted();
     try {
       return toHex(hash(await withRpcRetry(() => this.network.server.getContractWasmByContractId(contract))));
     } catch (e) {
@@ -587,6 +543,7 @@ export class Session {
   }
 
   private read(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
+    this.signal.throwIfAborted();
     return simulateRead(this.network, this.payer.publicKey(), contract, method, args);
   }
 
@@ -685,9 +642,17 @@ function isNotFound(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 404;
 }
 
+function isRateLimited(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { response?: { status?: unknown } }).response?.status === 429;
+}
+
 /** A readable one-paragraph message for any error. */
 export function describeError(e: unknown): string {
-  if (e instanceof StepFailure || e instanceof PrerequisiteMissing) return e.message;
+  if (e instanceof StepFailure || e instanceof PrerequisiteMissing || e instanceof FriendbotRateLimited || e instanceof SessionBusy) return e.message;
+  if (e instanceof DOMException && e.name === 'AbortError') return 'Stopped: the session was started over.';
+  if (isTransientError(e)) {
+    return `Could not reach Stellar testnet (${e instanceof Error ? e.message : String(e)}). Check the connection and run the step again.`;
+  }
   if (e instanceof SimulationError) {
     const named = e.errors.map((x) => {
       const n = smartAccountErrorName(x);
@@ -695,11 +660,7 @@ export function describeError(e: unknown): string {
     });
     return `Testnet refused the simulation: ${e.detail.split('\n', 1)[0]}${named.length > 0 ? `. Errors reported: ${named.join(', ')}` : ''}.`;
   }
-  if (e instanceof Error) {
-    if (/Failed to fetch|NetworkError|Load failed|ERR_NETWORK|Network Error/i.test(e.message)) {
-      return `Could not reach Stellar testnet (${e.message}). Check the connection and run the step again.`;
-    }
-    return e.message;
-  }
+  if (e instanceof AccountNotFoundError) return `Testnet has no account ${e.address}.`;
+  if (e instanceof Error) return e.message;
   return String(e);
 }

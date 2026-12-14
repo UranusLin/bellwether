@@ -9,17 +9,17 @@ describe('resuming a step after a failure', () => {
     expect(decideResume('SUCCESS', maxTime + 10_000, maxTime)).toBe('reuse');
   });
 
-  it('sends again when the earlier transaction failed on chain', () => {
+  it('builds a new transaction when the earlier one failed on chain', () => {
     expect(decideResume('FAILED', maxTime - 100, maxTime)).toBe('resend');
   });
 
-  it('waits for a missing transaction until it can no longer land', () => {
-    expect(decideResume('NOT_FOUND', maxTime - 100, maxTime)).toBe('wait');
-    expect(decideResume('NOT_FOUND', maxTime + EXPIRY_MARGIN_SECONDS, maxTime)).toBe('wait');
-    expect(decideResume('NOT_FOUND', maxTime + EXPIRY_MARGIN_SECONDS + 1, maxTime)).toBe('resend');
+  it('submits the same signed transaction again while it can still land', () => {
+    expect(decideResume('NOT_FOUND', maxTime - 100, maxTime)).toBe('resubmit');
+    expect(decideResume('NOT_FOUND', maxTime + EXPIRY_MARGIN_SECONDS, maxTime)).toBe('resubmit');
+    expect(decideResume('NOT_FOUND', maxTime * 10, 0)).toBe('resubmit');
   });
 
-  it('never gives up on a transaction without an upper time bound', () => {
-    expect(decideResume('NOT_FOUND', maxTime * 10, 0)).toBe('wait');
+  it('builds a new transaction once the earlier one has expired', () => {
+    expect(decideResume('NOT_FOUND', maxTime + EXPIRY_MARGIN_SECONDS + 1, maxTime)).toBe('resend');
   });
 });
