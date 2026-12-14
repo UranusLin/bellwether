@@ -2,3 +2,5 @@ dist/
 test-results/
 playwright-report/
 screenshots/
+.vercel
+.env*
