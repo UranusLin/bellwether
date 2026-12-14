@@ -5,30 +5,40 @@ import { fileURLToPath } from 'node:url';
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const WASM = fileURLToPath(new URL('../../../target/wasm32v1-none/release/bellwether_verifier.wasm', import.meta.url));
 
+/** A cold build downloads the Rust toolchain and crates; allow plenty of time. */
+const BUILD_TIMEOUT_MS = 30 * 60 * 1000;
+
 export class VerifierBuildError extends Error {
   override name = 'VerifierBuildError';
 }
 
 /**
  * Builds the verifier contract with `stellar contract build` and returns the
- * Wasm. Cargo rebuilds only when the source changed, so this takes about a
- * second once a build exists. No prebuilt Wasm is kept in the repository.
+ * Wasm. The build's own output is shown as it runs. Cargo rebuilds only when
+ * the source changed, so this takes about a second once a build exists. No
+ * prebuilt Wasm is kept in the repository.
  */
-export function buildVerifierWasm(_print?: (line: string) => void): Uint8Array {
+export function buildVerifierWasm(print: (line: string) => void = console.log): Uint8Array {
   const args = ['contract', 'build', '--package', 'bellwether-verifier', '--locked'];
-  const result = spawnSync('stellar', args, { cwd: REPO_ROOT, encoding: 'utf8' });
+  print('  Building the verifier contract with `stellar contract build`. The first run in a new');
+  print('  clone compiles it, and on a new machine also downloads the Rust toolchain and crates,');
+  print('  which can take several minutes. Build output follows.');
+  const result = spawnSync('stellar', args, { cwd: REPO_ROOT, stdio: 'inherit', timeout: BUILD_TIMEOUT_MS });
   if (result.error !== undefined) {
-    const missing = (result.error as NodeJS.ErrnoException).code === 'ENOENT';
+    const code = (result.error as NodeJS.ErrnoException).code;
     throw new VerifierBuildError(
-      missing
+      code === 'ENOENT'
         ? 'The Stellar CLI (`stellar`) was not found. Install Stellar CLI 30.0.1 or later and Rust ' +
             '(rustup reads rust-toolchain.toml), then run `pnpm demo` again. See README.md, "How to run".'
-        : `could not run the Stellar CLI: ${result.error.message}`,
+        : code === 'ETIMEDOUT'
+          ? `\`stellar ${args.join(' ')}\` did not finish within ${BUILD_TIMEOUT_MS / 60_000} minutes. ` +
+            'Run it by hand in the repository root to see where it stops, then run `pnpm demo` again.'
+          : `could not run the Stellar CLI: ${result.error.message}`,
     );
   }
   if (result.status !== 0) {
     throw new VerifierBuildError(
-      `\`stellar ${args.join(' ')}\` failed (exit ${result.status}):\n${(result.stderr || result.stdout).trim()}`,
+      `\`stellar ${args.join(' ')}\` failed (exit ${result.status ?? `signal ${result.signal}`}); see its output above.`,
     );
   }
   return new Uint8Array(readFileSync(WASM));

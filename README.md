@@ -208,7 +208,8 @@ Done in 89 s.
 Notes on the output:
 
 - Fees are what the network charged. Most of the large fees are rent; see [Costs](#costs).
-- Without the verifier build, the full run took 77 to 89 seconds in three runs, and `--quick` took 41 seconds. Testnet confirms a transaction about every 5 seconds.
+- Warm, with the verifier already built, the full run took 77 to 89 seconds in three runs, and `--quick` took 41 seconds. Testnet confirms a transaction about every 5 seconds.
+- Cold, the first run also builds the verifier, and the walkthrough streams that build's output. With Rust 1.91.1 already installed, an empty Cargo cache and an empty target directory, the build took 27 seconds on an Apple Silicon Mac, including downloading the crates. It produced the same Wasm hash as the warm builds. A machine without the pinned toolchain first downloads it through rustup; that download was not measured.
 - The verifier Wasm hash in the output is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first. An upload of an earlier 3847-byte build of the verifier through the same helper cost 11,065 stroops.
 
 `pnpm verify-sets` calls the verifier's `verify` directly, without an account, once per parameter set in a real transaction. A run on 2026-12-15 printed:
