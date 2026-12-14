@@ -1,0 +1,12 @@
+/target
+node_modules/
+.env
+.env.*
+*.key
+*.pem
+.stellar/
+
+# Snapshots written by soroban-sdk testutils. Each test Env writes one, and
+# the ML-DSA keys and signatures make them large and noisy. They are not used
+# as golden files here, so they are not committed.
+test_snapshots/
