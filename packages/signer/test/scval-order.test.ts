@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Keypair, StrKey, scvSortedMap, xdr } from '@stellar/stellar-sdk';
+import { Keypair, StrKey, nativeToScVal, scvSortedMap, xdr } from '@stellar/stellar-sdk';
 import { compareBytes, compareScVal, signerToScVal, sortedScMap, type Signer } from '../src/index.js';
 
 const G = Keypair.fromRawEd25519Seed(new Uint8Array(32).fill(1)).publicKey();
@@ -112,3 +112,63 @@ function* permutations<T>(items: T[]): Generator<T[]> {
     for (const p of permutations(rest)) yield [items[i]!, ...p];
   }
 }
+
+describe('compareScVal on nested and numeric values', () => {
+  const v = xdr.ScVal;
+  const u32 = (n: number) => v.scvU32(n);
+  const bytes = (...b: number[]) => v.scvBytes(Uint8Array.from(b));
+  const map = (...entries: [xdr.ScVal, xdr.ScVal][]) => v.scvMap(entries.map(([key, val]) => new xdr.ScMapEntry({ key, val })));
+  const i128 = (n: bigint) => nativeToScVal(n, { type: 'i128' });
+  const i256 = (n: bigint) => nativeToScVal(n, { type: 'i256' });
+
+  /** `sorted` is the expected host order; every permutation must sort to it, as with the SDK's scvSortedMap. */
+  function expectOrder(sorted: xdr.ScVal[]): void {
+    const expected = sorted.map((x) => x.toXDR('base64'));
+    for (const perm of permutations(sorted)) {
+      expect([...perm].sort(compareScVal).map((x) => x.toXDR('base64'))).toEqual(expected);
+      const entries = perm.map((key) => new xdr.ScMapEntry({ key, val: v.scvVoid() }));
+      const sdk = scvSortedMap(entries);
+      expect(sdk.type === 'scvMap' && sdk.map !== null ? sdk.map.map((e) => e.key.toXDR('base64')) : []).toEqual(expected);
+    }
+  }
+
+  it('orders nested vecs element by element, a prefix first', () => {
+    expectOrder([
+      v.scvVec([v.scvVec([u32(1)])]),
+      // Same first element, longer: after the one above. Its first element
+      // [1] sorts before [1, 0], so it comes before the next one.
+      v.scvVec([v.scvVec([u32(1)]), u32(0)]),
+      v.scvVec([v.scvVec([u32(1), u32(0)])]),
+      v.scvVec([v.scvVec([u32(2)])]),
+    ]);
+  });
+
+  it('places Void by its type and treats Voids as equal', () => {
+    expectOrder([v.scvBool(true), v.scvVoid(), u32(0)]);
+    expect(compareScVal(v.scvVoid(), v.scvVoid())).toBe(0);
+    expect(compareScVal(v.scvVec([v.scvVoid()]), v.scvVec([v.scvVoid()]))).toBe(0);
+  });
+
+  it('orders I128 numerically across the sign and both halves', () => {
+    expectOrder([i128(-(2n ** 100n)), i128(-1n), i128(0n), i128(1n), i128(2n ** 64n), i128(2n ** 100n)]);
+  });
+
+  it('orders I256 numerically across the sign and all four parts', () => {
+    expectOrder([i256(-(2n ** 200n)), i256(-(2n ** 64n)), i256(-1n), i256(0n), i256(2n ** 128n), i256(2n ** 200n)]);
+  });
+
+  it('orders bytes inside a vec by content, a shorter shared prefix first', () => {
+    expectOrder([v.scvVec([bytes(1, 2)]), v.scvVec([bytes(1, 2, 0)]), v.scvVec([bytes(1, 2, 0xff)]), v.scvVec([bytes(1, 3)])]);
+    // In XDR byte order the 3-byte values would come after (1, 3), which is 2 bytes long.
+    expect(compareBytes(v.scvVec([bytes(1, 3)]).toXDR(), v.scvVec([bytes(1, 2, 0)]).toXDR())).toBeLessThan(0);
+  });
+
+  it('orders maps nested in vecs by key, then value, then length', () => {
+    expectOrder([
+      v.scvVec([map([u32(1), u32(5)])]),
+      v.scvVec([map([u32(1), u32(5)], [u32(2), u32(0)])]),
+      v.scvVec([map([u32(1), u32(6)])]),
+      v.scvVec([map([u32(2), u32(0)])]),
+    ]);
+  });
+});
