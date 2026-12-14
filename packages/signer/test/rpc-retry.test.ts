@@ -1,6 +1,6 @@
-import { Account, Keypair, Networks, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Keypair, Networks, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
-import { isTransientError, SimulationError, simulateRead, type Network } from '../src/index.js';
+import { AccountNotFoundError, isTransientError, loadAccount, SimulationError, simulateRead, type Network } from '../src/index.js';
 
 const CONTRACT = 'CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4';
 
@@ -33,7 +33,7 @@ describe('isTransientError', () => {
 });
 
 /** A server whose methods fail with the given errors first, then answer. */
-function fakeNetwork(script: { getAccount: unknown[]; simulate: unknown[] }) {
+function fakeNetwork(script: { getAccount: unknown[]; simulate: unknown[] }, accountExists = true) {
   const source = Keypair.random();
   const calls = { getAccount: 0, simulate: 0 };
   const next = async (queue: unknown[], answer: () => unknown) => {
@@ -42,7 +42,9 @@ function fakeNetwork(script: { getAccount: unknown[]; simulate: unknown[] }) {
     return answer();
   };
   const server = {
-    getAccount: () => (calls.getAccount++, next(script.getAccount, () => new Account(source.publicKey(), '1'))),
+    getLedgerEntries: () =>
+      (calls.getAccount++,
+      next(script.getAccount, () => ({ latestLedger: 1, entries: accountExists ? [{ val: { type: 'account', value: { seqNum: 41n } } }] : [] }))),
     simulateTransaction: () =>
       (calls.simulate++,
       next(script.simulate, () => ({
@@ -88,5 +90,27 @@ describe('RPC calls retry transport errors only', () => {
     };
     await expect(simulateRead(f.network, f.source.publicKey(), CONTRACT, 'get', [])).rejects.toBeInstanceOf(SimulationError);
     expect(f.calls.simulate).toBe(1);
+  });
+});
+
+describe('loadAccount', () => {
+  it('reads the sequence number', async () => {
+    const f = fakeNetwork({ getAccount: [], simulate: [] });
+    expect((await loadAccount(f.network, f.source.publicKey())).sequenceNumber()).toBe('41');
+  });
+
+  it('reports a missing account only when the RPC answered without it', async () => {
+    const f = fakeNetwork({ getAccount: [], simulate: [] }, false);
+    await expect(loadAccount(f.network, f.source.publicKey())).rejects.toBeInstanceOf(AccountNotFoundError);
+  });
+
+  it('rethrows a transport failure as itself, not as a missing account', async () => {
+    const fail = () => new TypeError('Failed to fetch');
+    const f = fakeNetwork({ getAccount: [fail(), fail(), fail(), fail()], simulate: [] });
+    const err = await loadAccount(f.network, f.source.publicKey()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TypeError);
+    expect(err).not.toBeInstanceOf(AccountNotFoundError);
+    expect(isTransientError(err)).toBe(true);
+    expect(f.calls.getAccount).toBe(4);
   });
 });

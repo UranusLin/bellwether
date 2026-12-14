@@ -41,6 +41,28 @@ export interface Network {
   readonly retry?: Partial<RetryOptions>;
 }
 
+/** The RPC answered, and the account does not exist. */
+export class AccountNotFoundError extends Error {
+  constructor(readonly address: string) {
+    super(`Account not found: ${address}`);
+    this.name = 'AccountNotFoundError';
+  }
+}
+
+/**
+ * Loads a classic account for its sequence number. Unlike the SDK's
+ * `getAccount`, which reports every failure as "Account not found", this
+ * throws {@link AccountNotFoundError} only when the RPC answered without the
+ * account. Transport errors are retried and then rethrown as they are.
+ */
+export async function loadAccount(network: Network, address: string): Promise<Account> {
+  const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrPublicKey() }));
+  const res = await call(network, () => network.server.getLedgerEntries(key));
+  const entry = res.entries[0]?.val;
+  if (entry === undefined || entry.type !== 'account') throw new AccountNotFoundError(address);
+  return new Account(address, entry.value.seqNum.toString());
+}
+
 /** Runs one RPC call, retrying transport errors only. */
 function call<T>(network: Network, fn: () => Promise<T>): Promise<T> {
   return withRpcRetry(fn, network.retry);
@@ -143,7 +165,7 @@ export interface TransactionOutcome {
 /** Simulates, signs authorization entries and re-simulates. Throws {@link SimulationError} on failure. */
 export async function prepareInvocation(opts: InvokeOptions): Promise<PreparedTransaction> {
   const { network, source } = opts;
-  const { sequence: startSequence } = await call(network, () => network.server.getAccount(source.publicKey())).then((a) => ({
+  const { sequence: startSequence } = await loadAccount(network, source.publicKey()).then((a) => ({
     sequence: a.sequenceNumber(),
   }));
   // Both builds below use the same sequence number.
@@ -279,7 +301,7 @@ export async function simulateRead(
   method: string,
   args: xdr.ScVal[],
 ): Promise<xdr.ScVal> {
-  const account = await call(network, () => network.server.getAccount(sourcePublicKey));
+  const account = await loadAccount(network, sourcePublicKey);
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: network.networkPassphrase })
     .addOperation(Operation.invokeContractFunction({ contract, function: method, args }))
     .setTimeout(300)
