@@ -37,9 +37,36 @@ function verifierWasm(): Plugin {
   };
 }
 
+/**
+ * Content-Security-Policy for the production build. Scripts, styles, fonts
+ * and images come only from the page itself; it talks only to the testnet
+ * RPC and Friendbot. React sets element styles through the CSSOM, which
+ * style-src does not restrict. Not added in `vite dev`, whose hot reload
+ * needs inline scripts.
+ */
+export const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "font-src 'self'",
+  "img-src 'self'",
+  'connect-src https://soroban-testnet.stellar.org https://friendbot.stellar.org',
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: 'bellwether-csp',
+    apply: 'build',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' }],
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), verifierWasm()],
+  plugins: [react(), verifierWasm(), contentSecurityPolicy()],
   // The Stellar SDK and ML-DSA code (about 616 kB, 133 kB gzipped) load in
   // their own chunk after first paint; raise the warning limit above it.
   build: { target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 700 },
