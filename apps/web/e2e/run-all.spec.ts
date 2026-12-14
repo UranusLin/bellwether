@@ -12,7 +12,7 @@ const STEPS = ['setup', 'create', 'add', 'pay', 'refuse', 'retire', 'hybrid'];
 
 const entry = (page: Page, index: number) => page.locator('.entry').nth(index);
 
-test('runs the whole story on testnet', async ({ page }) => {
+test('runs the whole story on testnet', async ({ page, browserName }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
@@ -84,9 +84,9 @@ test('runs the whole story on testnet', async ({ page }) => {
   // Screenshots of the finished run.
   await page.locator('.scale').scrollIntoViewIfNeeded();
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: `${SHOTS}run-1440.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}run${browserName === 'chromium' ? '' : `-${browserName}`}-1440.png`, fullPage: true });
   await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole('button', { name: 'Show details' }).click();
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SHOTS}run-375.png`, fullPage: true });
+  await page.screenshot({ path: `${SHOTS}run${browserName === 'chromium' ? '' : `-${browserName}`}-375.png`, fullPage: true });
 });
