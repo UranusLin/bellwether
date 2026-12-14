@@ -1063,6 +1063,8 @@ a.id {
 }
 
 .table-wrap {
+  /* Contains the visually hidden link text, which is positioned absolutely. */
+  position: relative;
   margin-top: 0.8rem;
   max-width: 54rem;
   overflow-x: auto;
