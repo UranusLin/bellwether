@@ -33,3 +33,30 @@ export async function withRetry<T>(fn: (attempt: number) => Promise<T>, opts: Re
     }
   }
 }
+
+/**
+ * True for failures of the transport rather than of the request: the
+ * connection failed or was reset, the request timed out, or the server
+ * answered HTTP 429 or 5xx. Contract, simulation and transaction errors, and
+ * JSON-RPC error objects, are not transient.
+ */
+export function isTransientError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const status = (error as { response?: { status?: unknown } }).response?.status;
+  if (typeof status === 'number') return status === 429 || status >= 500;
+  if (!(error instanceof Error)) return false;
+  const text = `${error.name} ${error.message} ${String((error as { code?: unknown }).code ?? '')} ${String(
+    (error as { cause?: { code?: unknown } }).cause?.code ?? '',
+  )}`;
+  return /fetch failed|Failed to fetch|Load failed|NetworkError|network error|socket hang up|timeout of \d+ms exceeded|TimeoutError|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|EPIPE|UND_ERR/i.test(
+    text,
+  );
+}
+
+/** Retry policy for RPC calls: up to 4 attempts, 1, 2 and 4 seconds apart, transport errors only. */
+export const RPC_RETRY: RetryOptions = { attempts: 4, initialDelayMs: 1000, retryable: isTransientError };
+
+/** Calls `fn` with {@link RPC_RETRY}, or with `opts` merged over it. */
+export function withRpcRetry<T>(fn: () => Promise<T>, opts: Partial<RetryOptions> = {}): Promise<T> {
+  return withRetry(fn, { ...RPC_RETRY, ...opts });
+}

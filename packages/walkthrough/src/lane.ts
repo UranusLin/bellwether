@@ -16,6 +16,7 @@ import {
   type Network,
   type TransactionOutcome,
   withRetry,
+  withRpcRetry,
 } from '@bellwether/signer';
 import type { rpc } from '@stellar/stellar-sdk';
 import { EXPLORER_TX } from './config.js';
@@ -70,7 +71,7 @@ export class Lane {
   }
 
   async classicTx(source: Keypair, operations: readonly xdr.Operation[]) {
-    const account = await this.network.server.getAccount(source.publicKey());
+    const account = await withRpcRetry(() => this.network.server.getAccount(source.publicKey()));
     const builder = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.network.networkPassphrase });
     for (const op of operations) builder.addOperation(op);
     const tx = builder.setTimeout(120).build();

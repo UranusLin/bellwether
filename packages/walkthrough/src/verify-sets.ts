@@ -16,6 +16,7 @@ import {
   keyData,
   signDigest,
   toHex,
+  withRpcRetry,
   type Network,
   type TransactionOutcome,
 } from '@bellwether/signer';
@@ -91,7 +92,7 @@ try {
 
 async function codeExists(wasmHash: Uint8Array): Promise<boolean> {
   try {
-    await network.server.getContractWasmByHash(wasmHash);
+    await withRpcRetry(() => network.server.getContractWasmByHash(wasmHash));
     return true;
   } catch (e) {
     if (typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 404) return false;

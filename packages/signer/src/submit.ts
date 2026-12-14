@@ -28,11 +28,22 @@ import {
 } from '@stellar/stellar-sdk';
 import { authDigest, authPayload, type SignerSignature } from './account.js';
 import { errorsInEvents } from './diagnostics.js';
+import { withRpcRetry, type RetryOptions } from './retry.js';
 import type { AccountSigner } from './signers.js';
 
 export interface Network {
   readonly server: rpc.Server;
   readonly networkPassphrase: string;
+  /**
+   * Overrides for the retry of RPC calls on transport errors (see
+   * {@link isTransientError}); for example `{ sleep }` in tests.
+   */
+  readonly retry?: Partial<RetryOptions>;
+}
+
+/** Runs one RPC call, retrying transport errors only. */
+function call<T>(network: Network, fn: () => Promise<T>): Promise<T> {
+  return withRpcRetry(fn, network.retry);
 }
 
 /** How one smart account signs the authorization entries that name it. */
@@ -132,7 +143,7 @@ export interface TransactionOutcome {
 /** Simulates, signs authorization entries and re-simulates. Throws {@link SimulationError} on failure. */
 export async function prepareInvocation(opts: InvokeOptions): Promise<PreparedTransaction> {
   const { network, source } = opts;
-  const { sequence: startSequence } = await network.server.getAccount(source.publicKey()).then((a) => ({
+  const { sequence: startSequence } = await call(network, () => network.server.getAccount(source.publicKey())).then((a) => ({
     sequence: a.sequenceNumber(),
   }));
   // Both builds below use the same sequence number.
@@ -143,7 +154,7 @@ export async function prepareInvocation(opts: InvokeOptions): Promise<PreparedTr
       .build();
 
   const unsigned = build(opts.operation);
-  const recorded = await network.server.simulateTransaction(unsigned);
+  const recorded = await call(network, () => network.server.simulateTransaction(unsigned));
   if (!rpc.Api.isSimulationSuccess(recorded)) {
     throw simulationError('record', recorded);
   }
@@ -154,7 +165,7 @@ export async function prepareInvocation(opts: InvokeOptions): Promise<PreparedTr
     return assemble(unsigned, recorded);
   }
 
-  const { sequence } = await network.server.getLatestLedger();
+  const { sequence } = await call(network, () => network.server.getLatestLedger());
   const validUntil = sequence + (opts.validForLedgers ?? 100);
   const signed: xdr.SorobanAuthorizationEntry[] = [];
   for (const entry of entries) {
@@ -163,7 +174,7 @@ export async function prepareInvocation(opts: InvokeOptions): Promise<PreparedTr
 
   const func = hostFunctionOf(unsigned);
   const withAuth = build(Operation.invokeHostFunction({ func, auth: signed }));
-  const enforced = await network.server.simulateTransaction(withAuth, undefined, 'enforce');
+  const enforced = await call(network, () => network.server.simulateTransaction(withAuth, undefined, 'enforce'));
   if (!rpc.Api.isSimulationSuccess(enforced)) {
     throw simulationError('enforce', enforced);
   }
@@ -192,12 +203,27 @@ export async function submitTransaction(
 ): Promise<TransactionOutcome> {
   const hashHex = toHexString(tx.hash());
 
-  let sent = await network.server.sendTransaction(tx);
+  // Sending the same signed transaction again is safe: it has one hash and
+  // one sequence number, so the network applies it at most once.
+  let attempts = 0;
+  const send = () =>
+    call(network, () => {
+      attempts++;
+      return network.server.sendTransaction(tx);
+    });
+  let sent = await send();
   for (let i = 0; sent.status === 'TRY_AGAIN_LATER' && i < 5; i++) {
     await sleep(2000);
-    sent = await network.server.sendTransaction(tx);
+    sent = await send();
   }
-  if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') {
+  // If an earlier attempt reached the network but its answer was lost, the
+  // repeat is refused (for example with txBadSeq) although the transaction
+  // was accepted. Only then, look the transaction up before reporting.
+  const landedEarlier =
+    sent.status === 'ERROR' &&
+    attempts > 1 &&
+    (await call(network, () => network.server.getTransaction(hashHex))).status !== rpc.Api.GetTransactionStatus.NOT_FOUND;
+  if (!landedEarlier && (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER')) {
     const code = sent.status === 'ERROR' ? sent.errorResult?.result.type : 'TRY_AGAIN_LATER';
     throw new TransactionError(`transaction rejected by the RPC: ${String(code)}`, hashHex, code);
   }
@@ -253,12 +279,12 @@ export async function simulateRead(
   method: string,
   args: xdr.ScVal[],
 ): Promise<xdr.ScVal> {
-  const account = await network.server.getAccount(sourcePublicKey);
+  const account = await call(network, () => network.server.getAccount(sourcePublicKey));
   const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: network.networkPassphrase })
     .addOperation(Operation.invokeContractFunction({ contract, function: method, args }))
     .setTimeout(300)
     .build();
-  const sim = await network.server.simulateTransaction(tx);
+  const sim = await call(network, () => network.server.simulateTransaction(tx));
   if (!rpc.Api.isSimulationSuccess(sim)) throw simulationError('record', sim);
   if (sim.result === undefined) throw new SimulationError('record', 'the simulation returned no result');
   return sim.result.retval;

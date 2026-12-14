@@ -11,7 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Address, Operation, hash, rpc } from '@stellar/stellar-sdk';
-import { fromHex, toHex } from '@bellwether/signer';
+import { fromHex, toHex, withRpcRetry } from '@bellwether/signer';
 import { OZ_ACCOUNT_WASM_HASH, OZ_ED25519_VERIFIER, OZ_ED25519_VERIFIER_WASM_HASH } from './config.js';
 import { randomSalt, type Lane } from './lane.js';
 import { REPO_ROOT } from './verifier-wasm.js';
@@ -112,7 +112,7 @@ function buildLocal(lane: Lane): LocalBuild {
 
 export async function wasmExists(server: rpc.Server, wasmHashHex: string): Promise<boolean> {
   try {
-    await server.getContractWasmByHash(fromHex(wasmHashHex));
+    await withRpcRetry(() => server.getContractWasmByHash(fromHex(wasmHashHex)));
     return true;
   } catch (e) {
     // The SDK rejects with { code: 404 } when the code entry does not exist.
@@ -123,7 +123,7 @@ export async function wasmExists(server: rpc.Server, wasmHashHex: string): Promi
 
 async function contractWasmHash(server: rpc.Server, contract: string): Promise<string | undefined> {
   try {
-    return toHex(hash(await server.getContractWasmByContractId(contract)));
+    return toHex(hash(await withRpcRetry(() => server.getContractWasmByContractId(contract))));
   } catch (e) {
     if (isNotFound(e)) return undefined;
     throw e;
