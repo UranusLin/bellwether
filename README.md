@@ -24,7 +24,7 @@ The story, and how far it is built:
 1. Create a standard OpenZeppelin smart account controlled by an Ed25519 key. **Built** (`pnpm demo`).
 2. Add an ML-DSA-65 key to the live account in one transaction, authorized by the Ed25519 key. **Built.**
 3. Pay out of the account with the ML-DSA key alone. **Built.**
-4. Hybrid mode: require both keys. Not built yet. The signer library can already sign with several signers of mixed kinds.
+4. Hybrid mode: require both keys. Not built yet. The signer library builds the signature argument for several signers of mixed kinds, but only offline unit tests cover that so far.
 5. Retire the Ed25519 key. Not built yet.
 6. An issuer scenario. Not built yet.
 7. A cost table across parameter sets and modes. Not built yet; `pnpm demo` reports the fees of its own transactions only.
@@ -40,7 +40,7 @@ Also not built yet:
 
 Requirements:
 
-- Node.js 22.12 or later, and pnpm 10 or later. `package.json` names pnpm 12.21.0, which pnpm or Corepack can switch to.
+- Node.js 22.12 or later and pnpm. `@stellar/stellar-sdk` 17 needs Node 22.12. `package.json` names pnpm 12.21.0, which Corepack or a recent pnpm switches to. The walkthrough was run with Node 26.13 and pnpm 12.21, and also with Node 22.14.
 - Rust and the Stellar CLI as listed under [Build and test](#build-and-test). The walkthrough builds the verifier Wasm with `stellar contract build`. No prebuilt Wasm is committed. Without the CLI the walkthrough stops and says what to install.
 - Internet access to `https://soroban-testnet.stellar.org` and Friendbot.
 
@@ -53,7 +53,7 @@ pnpm demo
 
 Every run starts from nothing, so it can be repeated. It creates two new testnet accounts through Friendbot, a fee payer and a payment recipient. It deploys a new instance of the Bellwether verifier and creates a new smart account. Nothing is saved, and secret keys are never printed.
 
-The smart account is deployed from OpenZeppelin `stellar-accounts` v0.8.0, the account Wasm `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`. That Wasm is already on testnet: stellar/smart-account-kit uploaded it, and smart-account-kit 0.11 uses it by default. Bellwether does not modify or upload any account code. The Ed25519 signer uses OpenZeppelin's Ed25519 verifier instance on testnet that smart-account-kit uses (`CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4`). The walkthrough checks both Wasm hashes on testnet before it starts.
+The smart account is deployed from OpenZeppelin `stellar-accounts` v0.8.0, the account Wasm `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`, which is already on testnet. stellar/smart-account-kit's deployment notes record this build (upstream commit `ddc327eb`) and its testnet upload. Its README recommends the build for new wallets, and its demo uses it. Bellwether does not modify or upload any account code. The Ed25519 signer uses the OpenZeppelin Ed25519 verifier instance that smart-account-kit uses on testnet (`CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4`). That instance runs the build from stellar-contracts commit `1e513890` (Wasm `60e8798d…`), not the v0.8.0 build. The walkthrough checks both Wasm hashes on testnet before it starts.
 
 What each step does:
 
@@ -122,7 +122,7 @@ Notes on the output:
 - Most of the fee in steps 1 and 2, in the funding transaction and in the first payment is rent for new or extended ledger entries, as the network reports it. This run does not break that rent down by entry. The second payment, with the same ML-DSA-65 key, cost 23,160 stroops.
 - The ML-DSA payment envelope is 6644 bytes. The public key and the signature account for 5261 of them.
 - The 58 seconds include building the verifier from a fresh clone, with crates already in the local Cargo cache. Once the Wasm is built, a run took about 40 seconds. Testnet confirms each transaction in about 5 seconds.
-- If the verifier Wasm is not on testnet yet, the walkthrough uploads it first and adds a `Setup: upload verifier Wasm` row.
+- The verifier Wasm hash above is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first and adds a `Setup: upload verifier Wasm` row. A separate upload of this 3847-byte Wasm through the same helper cost 11,065 stroops.
 
 Other commands:
 
