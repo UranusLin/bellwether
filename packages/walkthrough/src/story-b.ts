@@ -12,7 +12,7 @@ import {
   signerToScVal,
   type TransactionOutcome,
 } from '@bellwether/signer';
-import { OZ_ED25519_VERIFIER, PAYMENT_STROOPS } from './config.js';
+import { PAYMENT_STROOPS } from './config.js';
 import { Lane, call, check, transfer, units } from './lane.js';
 import type { Section } from './log.js';
 import { NOT_FOUND, UNVALIDATED, addRule, createAccount } from './story-a.js';
@@ -27,7 +27,7 @@ export interface StoryB {
 export async function storyB(lane: Lane, section: Section, ctx: { verifier: string; sac: string }): Promise<StoryB> {
   lane.out = section;
   const { verifier, sac } = ctx;
-  const classical = ed25519Signer(OZ_ED25519_VERIFIER, Keypair.random());
+  const classical = ed25519Signer(lane.upstream.edVerifier, Keypair.random());
   const quantumSafe = mlDsaSigner(verifier, generateMlDsaKey(65));
   // B pays its own fee payer, so its payments do not mix with account A's recipient.
   const pay = (account: string) => transfer(sac, account, lane.payer.publicKey(), PAYMENT_STROOPS);

@@ -13,26 +13,22 @@
  */
 import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-sdk';
 import { toHex, type Network } from '@bellwether/signer';
-import {
-  NETWORK_PASSPHRASE,
-  OZ_ACCOUNT_WASM_HASH,
-  OZ_ED25519_VERIFIER,
-  OZ_ED25519_VERIFIER_WASM_HASH,
-  RPC_URL,
-} from './config.js';
+import { NETWORK_PASSPHRASE, RPC_URL } from './config.js';
 import { costRows, costTable, COST_NOTES, scratchAccountC, type CostRow } from './costs.js';
 import { prepareIssuer, type IssuedAsset } from './issuer.js';
 import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
 import type { Row } from './report.js';
-import { storyA, fromHex, type StoryA } from './story-a.js';
+import { storyA, type StoryA } from './story-a.js';
 import { storyB, type StoryB } from './story-b.js';
+import { resolveUpstream, wasmExists, type Upstream } from './upstream.js';
 import { buildVerifierWasm } from './verifier-wasm.js';
 
 export type { Print } from './log.js';
 export type { NegativeCheck } from './lane.js';
 
 export interface WalkthroughResult {
+  readonly upstream: Upstream;
   readonly verifier: string;
   readonly verifierWasmHash: string;
   readonly a: StoryA;
@@ -43,7 +39,10 @@ export interface WalkthroughResult {
   readonly negativeChecks: readonly NegativeCheck[];
 }
 
-export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {}): Promise<WalkthroughResult> {
+export async function runWalkthrough(
+  print: Print,
+  opts: { quick?: boolean; localUpstream?: boolean } = {},
+): Promise<WalkthroughResult> {
   const network: Network = { server: new rpc.Server(RPC_URL), networkPassphrase: NETWORK_PASSPHRASE };
   const { server } = network;
   const full = !opts.quick;
@@ -78,14 +77,10 @@ export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {
     await Promise.all(toFund.map((k) => fundAccount(server, k.publicKey())));
     setup.print(`  funded ${toFund.length} new testnet accounts through Friendbot (fee payers, recipient${full ? ', issuer, holder' : ''})`);
 
-    await requireWasm(server, OZ_ACCOUNT_WASM_HASH, 'OpenZeppelin v0.8.0 account');
-    setup.print(`  account Wasm       ${OZ_ACCOUNT_WASM_HASH} (OpenZeppelin v0.8.0, already on testnet)`);
-    const edHash = toHex(hash(await server.getContractWasmByContractId(OZ_ED25519_VERIFIER)));
-    if (edHash !== OZ_ED25519_VERIFIER_WASM_HASH) throw new Error(`${OZ_ED25519_VERIFIER} runs Wasm ${edHash}, not OpenZeppelin's ed25519 verifier`);
-    setup.print(`  ed25519 verifier   ${OZ_ED25519_VERIFIER} (OpenZeppelin, existing instance, Wasm ${edHash.slice(0, 8)}…)`);
-
     const laneA = new Lane(network, keys.payerA, setup);
     lanes.push(laneA);
+    const upstream = await resolveUpstream(laneA, { forceLocal: opts.localUpstream ?? false });
+    laneA.upstream = upstream;
     if (!(await wasmExists(server, verifierWasmHash))) {
       await laneA.send('Upload the verifier Wasm', Operation.uploadContractWasm({ wasm }));
     }
@@ -108,6 +103,7 @@ export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {
 
     let issuerTask: Promise<IssuedAsset> | undefined;
     const laneI = new Lane(network, keys.issuer, s6 ?? setup);
+    laneI.upstream = upstream;
     if (full) {
       lanes.push(laneI);
       issuerTask = prepareIssuer(laneI, keys.holder, accountAAddress);
@@ -130,6 +126,8 @@ export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {
     if (full) {
       const laneB = new Lane(network, keys.payerB, s4!);
       const laneC = new Lane(network, keys.payerC, s7!);
+      laneB.upstream = upstream;
+      laneC.upstream = upstream;
       lanes.push(laneB, laneC);
       taskB = storyB(laneB, s4!, { verifier, sac });
       taskC = scratchAccountC(laneC, s7!, { verifier, sac });
@@ -153,6 +151,7 @@ export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {
     }
 
     return {
+      upstream,
       verifier,
       verifierWasmHash,
       a,
@@ -164,23 +163,5 @@ export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {
     };
   } finally {
     log.drain();
-  }
-}
-
-async function wasmExists(server: rpc.Server, wasmHashHex: string): Promise<boolean> {
-  try {
-    await server.getContractWasmByHash(fromHex(wasmHashHex));
-    return true;
-  } catch (e) {
-    // The SDK rejects with { code: 404 } when the code entry does not exist.
-    // Any other error is a real failure.
-    if (typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 404) return false;
-    throw e;
-  }
-}
-
-async function requireWasm(server: rpc.Server, wasmHashHex: string, what: string): Promise<void> {
-  if (!(await wasmExists(server, wasmHashHex))) {
-    throw new Error(`the ${what} Wasm ${wasmHashHex} is not on testnet (was testnet reset?)`);
   }
 }

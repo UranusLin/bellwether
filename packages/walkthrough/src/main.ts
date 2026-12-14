@@ -2,8 +2,11 @@
  * `pnpm demo`: runs the walkthrough against Stellar testnet and prints a
  * summary. Exits with status 1 on any failure.
  *
- *   --quick        steps 1 to 3 only
- *   --write-costs  also write docs/costs.md (used by `pnpm costs`)
+ *   --quick           steps 1 to 3 only
+ *   --write-costs     also write docs/costs.md (used by `pnpm costs`)
+ *   --local-upstream  build OpenZeppelin's account and ed25519 verifier from
+ *                     pinned source instead of using testnet's copies (tests
+ *                     the fallback used after a testnet reset)
  */
 import { runWalkthrough } from './flow.js';
 import { writeCostsMarkdown } from './costs-md.js';
@@ -13,6 +16,7 @@ import { VerifierBuildError } from './verifier-wasm.js';
 const args = new Set(process.argv.slice(2));
 const quick = args.has('--quick');
 const writeCosts = args.has('--write-costs');
+const localUpstream = args.has('--local-upstream');
 if (quick && writeCosts) {
   console.error('--write-costs needs the full run; drop --quick');
   process.exit(2);
@@ -24,7 +28,7 @@ console.log('No keys or settings are read; every run starts from new accounts.')
 console.log('');
 
 try {
-  const result = await runWalkthrough((line) => console.log(line), { quick });
+  const result = await runWalkthrough((line) => console.log(line), { quick, localUpstream });
   const seconds = ((Date.now() - started) / 1000).toFixed(0);
   console.log('');
   console.log('Summary');

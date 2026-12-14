@@ -21,6 +21,7 @@ import type { rpc } from '@stellar/stellar-sdk';
 import { EXPLORER_TX } from './config.js';
 import type { Section } from './log.js';
 import { formatStroops } from './report.js';
+import type { Upstream } from './upstream.js';
 
 export interface NegativeCheck {
   readonly name: string;
@@ -30,6 +31,8 @@ export interface NegativeCheck {
 
 export class Lane {
   readonly negativeChecks: NegativeCheck[] = [];
+  /** The OpenZeppelin account Wasm and ed25519 verifier in use; set once resolved. */
+  upstream!: Upstream;
 
   constructor(
     readonly network: Network,

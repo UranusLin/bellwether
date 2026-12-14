@@ -56,7 +56,16 @@ pnpm demo --quick    # steps 1 to 3 only
 
 Every run starts from nothing, so it can be repeated. It funds new testnet accounts through Friendbot: three fee payers, a payment recipient, an asset issuer and an asset holder. It deploys a new instance of the Bellwether verifier and creates three new smart accounts: A, B and the scratch account C used for costs. Nothing is saved, and secret keys are never printed. Accounts A, B and C use separate fee payers and run at the same time. The output is still printed in step order.
 
-The smart accounts are deployed from OpenZeppelin `stellar-accounts` v0.8.0, the account Wasm `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`, which is already on testnet. stellar/smart-account-kit's deployment notes record this build (upstream commit `ddc327eb`) and its testnet upload. Its README recommends the build for new wallets, and its demo uses it. Bellwether does not modify or upload any account code. The Ed25519 signer uses the OpenZeppelin Ed25519 verifier instance that smart-account-kit uses on testnet (`CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4`). That instance runs the build from stellar-contracts commit `1e513890` (Wasm `60e8798d…`), not the v0.8.0 build. The walkthrough checks both Wasm hashes on testnet before it starts.
+The smart accounts run OpenZeppelin's v0.8.0 multisig smart-account example, the build that Smart Account Kit recommends (Wasm hash `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`). It is used as deployed on testnet, not modified by us; Smart Account Kit's deployment notes record the build (upstream commit `ddc327eb`) and its testnet upload. The Ed25519 signers use the OpenZeppelin Ed25519 verifier instance that Smart Account Kit uses on testnet (`CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4`). That instance runs the build from stellar-contracts commit `1e513890` (Wasm `60e8798d…`), not the v0.8.0 build. The walkthrough checks both on testnet before it starts.
+
+If either is missing, for example after a testnet reset, the walkthrough builds both from the pinned upstream source and uses that build instead:
+
+```sh
+scripts/build-upstream-account.sh   # what the walkthrough runs; prints the Wasm paths and hashes
+pnpm demo --local-upstream          # forces this path even when testnet has the deployed build
+```
+
+The script clones OpenZeppelin/stellar-contracts at tag `v0.8.0` into `.cache/upstream/`, which is git-ignored. It checks that the tag is commit `ddc327eb92d63709436da3a8455f641c2d5476c5` and builds `multisig-account-example` and `multisig-ed25519-verifier-example` with the Stellar CLI and Rust 1.91.1. No upstream source or binary is committed here. With Stellar CLI 30.0.1 the account Wasm comes out at 48,273 bytes with hash `e56226e72ec1b162bf5bb171e671fca48b6b04caa89c94bcb703162299b08b57`. That is the same size as the deployed build but a different hash. Smart Account Kit built with Stellar CLI 28.1.0, and the walkthrough prints the difference when it uses a local build. A `--quick --local-upstream` run on 2026-12-15 uploaded that account Wasm for 75,011,997 stroops, almost all of it rent, and deployed a new Ed25519 verifier instance. Steps 1 to 3 then passed on both.
 
 Each refusal below is checked in simulation with `__check_auth` enforced, so nothing is sent. The issuer check is the exception: that transaction is sent, and the network rejects it.
 

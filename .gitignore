@@ -10,3 +10,6 @@ node_modules/
 # the ML-DSA keys and signatures make them large and noisy. They are not used
 # as golden files here, so they are not committed.
 test_snapshots/
+
+# Upstream source and builds made by scripts/build-upstream-account.sh.
+.cache/

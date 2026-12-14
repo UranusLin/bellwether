@@ -17,7 +17,7 @@ import {
   type AccountSigner,
   type TransactionOutcome,
 } from '@bellwether/signer';
-import { FUNDING_STROOPS, OZ_ACCOUNT_WASM_HASH, OZ_ED25519_VERIFIER, PAYMENT_STROOPS } from './config.js';
+import { FUNDING_STROOPS, PAYMENT_STROOPS } from './config.js';
 import { Lane, addr, call, check, i128, randomSalt, transfer, units } from './lane.js';
 import type { Section } from './log.js';
 
@@ -31,7 +31,7 @@ export async function createAccount(lane: Lane, label: string, signers: readonly
     `Create account ${label}`,
     Operation.createCustomContract({
       address: Address.fromString(lane.payer.publicKey()),
-      wasmHash: fromHex(OZ_ACCOUNT_WASM_HASH),
+      wasmHash: fromHex(lane.upstream.accountWasmHash),
       salt: randomSalt(),
       constructorArgs: [signersToScVal(signers.map((s) => s.signer)), xdr.ScVal.scvMap([])],
     }),
@@ -88,7 +88,7 @@ export async function storyA(
 ): Promise<StoryA> {
   const { verifier, sac, recipient } = ctx;
   const classicalKey = Keypair.random();
-  const classical = ed25519Signer(OZ_ED25519_VERIFIER, classicalKey);
+  const classical = ed25519Signer(lane.upstream.edVerifier, classicalKey);
   const quantumSafe = mlDsaSigner(verifier, generateMlDsaKey(65));
   const pay = (account: string) => transfer(sac, account, recipient, PAYMENT_STROOPS);
 
