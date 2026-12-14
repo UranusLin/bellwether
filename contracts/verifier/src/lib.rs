@@ -272,3 +272,5 @@ fn fixed<const N: usize>(e: &Env, bytes: &Bytes) -> BytesN<N> {
     BytesN::try_from(bytes).unwrap_or_else(|_| panic_with_error!(e, VerifierError::SigDataLength))
 }
 
+#[cfg(test)]
+mod kat;
