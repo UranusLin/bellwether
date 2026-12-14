@@ -4,7 +4,7 @@ A post-quantum signer for existing Stellar smart accounts.
 
 Some keys are meant to last for years. A tokenized fund's issuer admin key or a treasury's recovery key protects assets for a long time, and an Ed25519 signature made today could be forged once a large quantum computer exists. Stellar Protocol 30 (CAP-87) added native ML-DSA (NIST FIPS 204) signature verification to Soroban. Bellwether is a verifier contract that lets an existing OpenZeppelin smart account add an ML-DSA key as a signer in one transaction, without moving funds to a new account.
 
-Built during Stellar Hacks: Full Orbit (December 2026). AI coding assistants were used; see commit history.
+Built during Stellar Hacks: Full Orbit (December 2026) with the help of AI coding assistants. All code was written during the submission period.
 
 ## Status
 
