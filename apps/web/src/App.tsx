@@ -21,6 +21,8 @@ export function App() {
   const generation = useRef(0);
   /** One step at a time, across "Run step" and "Run all". */
   const busy = useRef(false);
+  /** Aborts the running step; "Start over" uses it. */
+  const abort = useRef<AbortController | null>(null);
 
   // Load the signer code after first paint and make the session's keys
   // (no network calls). The ref guard keeps StrictMode's second effect run
@@ -52,11 +54,13 @@ export function App() {
     const e = engine.current;
     if (s === null || e === null || busy.current) return false;
     busy.current = true;
+    const controller = new AbortController();
+    abort.current = controller;
     const gen = generation.current;
     const stale = () => gen !== generation.current;
     dispatch({ type: 'start', id });
     try {
-      const result = await s.run(id, (phase) => !stale() && dispatch({ type: 'phase', id, text: phase.text }));
+      const result = await s.run(id, (phase) => !stale() && dispatch({ type: 'phase', id, text: phase.text }), controller.signal);
       if (stale()) return false;
       dispatch({ type: 'succeed', id, result });
       return true;
@@ -91,6 +95,10 @@ export function App() {
   }, [runStep]);
 
   const startOver = useCallback(() => {
+    // Stop the running step before its next network call. A transaction it
+    // already submitted may still land; it belongs to the old session.
+    abort.current?.abort();
+    abort.current = null;
     generation.current += 1;
     busy.current = false;
     dispatch({ type: 'reset' });
@@ -103,6 +111,17 @@ export function App() {
   const ready = facts !== undefined && unavailable === undefined;
   const running = isBusy(ledger);
   const finished = allDone(ledger);
+  // While a step runs, a reload or close would drop the session mid-transaction: ask first.
+  useEffect(() => {
+    if (!running) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [running]);
+
   const started = STEP_IDS.some((id) => ledger.steps[id].status !== 'locked' && ledger.steps[id].status !== 'ready') || ledger.runningAll;
 
   return (
@@ -158,7 +177,10 @@ export function App() {
                 <button type="button" className="btn btn-quiet" onClick={startOver} disabled={!ready || !started}>
                   Start over
                 </button>
-                <span className="controls-note">Start over makes a new session with new keys and accounts.</span>
+                <span className="controls-note">
+                  Start over makes a new session with new keys and accounts. During a step it stops before the next network call; a
+                  transaction already sent may still land.
+                </span>
               </div>
             </div>
 
