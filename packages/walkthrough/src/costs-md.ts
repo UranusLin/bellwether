@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { costTable, COST_NOTES, type CostRow } from './costs.js';
-import { EXPLORER_TX } from './config.js';
+import { EXPLORER_TX, NETWORK_PASSPHRASE } from './config.js';
 import { REPO_ROOT } from './verifier-wasm.js';
 
 const COSTS_MD = fileURLToPath(new URL('../../../docs/costs.md', import.meta.url));
@@ -17,7 +17,7 @@ export function writeCostsMarkdown(rows: readonly CostRow[]): string {
   const lines = [
     '# Costs',
     '',
-    `Measured by \`pnpm costs\` on Stellar testnet on ${date}, at commit \`${commit}\`${dirty ? ' (with uncommitted changes)' : ''}.`,
+    `Measured by \`pnpm costs\` on Stellar testnet (\`${NETWORK_PASSPHRASE}\`) on ${date} (UTC), at commit \`${commit}\`${dirty ? ' (with uncommitted changes)' : ''}.`,
     'This file is generated; `pnpm demo` prints the same table without writing it.',
     '',
     '```text',
