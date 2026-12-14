@@ -192,7 +192,7 @@ export function App() {
 
             {finished && (
               <p className="ledger-done" role="status">
-                Every entry is struck. Account A now answers only to its ML-DSA key; account B only to both keys together.
+                All seven steps are done. Account A now answers only to its ML-DSA key, and account B only to both of its keys together.
               </p>
             )}
 
@@ -235,18 +235,18 @@ export function App() {
           {[LINKS.repository, LINKS.hackathon].map((l, i) => (
             <span key={l.label}>
               {i > 0 && <span aria-hidden="true"> · </span>}
-              {l.url === null ? (
-                <span>{l.label} (link to come)</span>
-              ) : (
-                <a href={l.url} target="_blank" rel="noreferrer">
-                  {l.label}
-                </a>
-              )}
+              <a href={l.url} target="_blank" rel="noreferrer">
+                {l.label}
+              </a>
             </span>
           ))}
         </p>
         <p className="muted">
-          Bellwether is named for Stellar Protocol 30, “Bell”, which added ML-DSA verification to Soroban. MIT licensed.
+          Bellwether is named for Stellar Protocol 30, “Bell” (
+          <a href={LINKS.bell.url} target="_blank" rel="noreferrer">
+            upgrade guide
+          </a>
+          ), which added ML-DSA verification to Soroban. MIT licensed.
         </p>
       </footer>
     </div>
