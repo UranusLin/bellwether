@@ -27,10 +27,10 @@ export function App() {
   // from making a second session.
   useEffect(() => {
     let live = true;
-    const hasWebCrypto = typeof globalThis.crypto?.getRandomValues === 'function' && typeof globalThis.crypto?.subtle === 'object';
+    const hasWebCrypto = typeof globalThis.crypto?.getRandomValues === 'function';
     if (!hasWebCrypto) {
       setUnavailable(
-        'This browser does not offer the Web Crypto API, which the page needs to make keys. Use a current version of Chrome, Safari or Firefox, over https or on localhost.',
+        'This browser does not offer the Web Crypto API, which the page needs to make keys. Use a current version of Chrome, Safari or Firefox.',
       );
       return;
     }
@@ -122,8 +122,9 @@ export function App() {
 
       <main>
         <section className="lede" aria-labelledby="lede-title">
+          <BellMark size={44} />
           <h1 id="lede-title" className="lede-title">
-            Some keys must stay safe for decades. <em>Today’s signatures may not.</em>
+            Some keys must stay safe for decades. Today’s signatures may not.
           </h1>
           <p className="lede-problem">
             The admin key of a tokenized fund may have to stay safe for decades, but the ed25519 signatures that protect it today could be
@@ -143,10 +144,11 @@ export function App() {
           <section className="ledger" id="ledger" aria-labelledby="ledger-title" tabIndex={-1}>
             <div className="ledger-head">
               <h2 id="ledger-title" className="section-title">
-                The ledger, <em>run it yourself</em>
+                The ledger
               </h2>
               <p className="ledger-lede">
-                Seven entries, each one or more real testnet transactions sent from this page. They unlock in order. A full run takes about one and a half
+                Seven entries, run from this page in order. Every entry except 4 sends real testnet transactions; entry 4 asks testnet to
+                check two signed payments that must fail. A full run takes about one and a half
                 to two minutes, most of it waiting for ledgers to close.
               </p>
               <div className="ledger-controls">

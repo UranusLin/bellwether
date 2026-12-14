@@ -1,7 +1,7 @@
 /* Bellwether: a bell-founder's casting ledger. Paper, ink and bell bronze. */
 
 :root {
-  --paper: #f5f2ec;
+  --paper: #f2f0ea;
   --paper-sunk: #ece7dd;
   --ink: #1f1c19;
   --ink-2: #4f4a43;
@@ -176,22 +176,25 @@ em {
 /* ------------------------------------------------------------------ lede */
 
 .lede {
+  position: relative;
   padding: clamp(3rem, 8vw, 6.5rem) 0 clamp(2.5rem, 6vw, 4.5rem) var(--gutter);
 }
 
-.lede-title {
-  max-width: 17ch;
-  font-size: clamp(2.35rem, 6.2vw, 4.9rem);
-  font-weight: 380;
-  line-height: 1.02;
-  letter-spacing: -0.022em;
-  text-wrap: balance;
+.lede > .mark-bell {
+  position: absolute;
+  left: calc(var(--gutter) - 4.25rem);
+  top: calc(clamp(3rem, 8vw, 6.5rem) + 0.4rem);
 }
 
-.lede-title em {
-  display: block;
-  font-weight: 340;
-  color: var(--ink-2);
+.lede-title {
+  max-width: 20ch;
+  font-size: clamp(2.2rem, 5.4vw, 4.25rem);
+  font-weight: 420;
+  line-height: 1.04;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  padding-bottom: 1.4rem;
+  border-bottom: 2px solid var(--bronze);
 }
 
 .lede-problem {
@@ -217,10 +220,6 @@ em {
   letter-spacing: -0.012em;
 }
 
-.section-title em {
-  font-weight: 360;
-  color: var(--bronze-deep);
-}
 
 /* -------------------------------------------------------- the scale figure */
 
@@ -851,6 +850,9 @@ em {
   align-self: start;
   position: sticky;
   top: 1.25rem;
+  max-height: calc(100vh - 2.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.2rem 0 1rem 1.5rem;
   border-left: 1px solid var(--rule-strong);
   font-size: 0.92rem;
@@ -1195,6 +1197,12 @@ a.id {
 
   .lede-problem {
     font-size: 1.15rem;
+  }
+
+  .lede > .mark-bell {
+    position: static;
+    display: block;
+    margin-bottom: 1rem;
   }
 
   .entry-num {

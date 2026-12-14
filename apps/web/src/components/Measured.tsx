@@ -12,7 +12,7 @@ export function Measured() {
   return (
     <section className="measured" aria-labelledby="measured-title">
       <h2 id="measured-title" className="section-title">
-        Measured elsewhere: <em>by the command-line walkthrough</em>
+        Measured by the command-line walkthrough
       </h2>
       <p className="measured-lede">
         Two more parts of the story run in <code>pnpm demo</code>, not on this page. The numbers below were not produced by this page. They are

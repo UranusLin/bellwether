@@ -17,10 +17,10 @@ export function SessionPanel({ facts, unavailable }: { facts: SessionFacts | und
           {open ? 'Hide details' : 'Show details'}
         </button>
       </div>
+      <p className="panel-note">
+        Keys are made in this page and kept in its memory only. Nothing is stored; reloading the page starts a new session with new keys.
+      </p>
       <div className="panel-body" id={bodyId}>
-        <p className="panel-note">
-          Keys are made in this page and kept in its memory only. Nothing is stored; reloading the page starts a new session with new keys.
-        </p>
         {unavailable !== undefined ? (
           <p className="panel-note">{unavailable}</p>
         ) : facts === undefined ? (

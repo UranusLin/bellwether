@@ -186,9 +186,6 @@ importers:
       '@fontsource/fragment-mono':
         specifier: 5.3.1
         version: 5.3.1
-      '@noble/hashes':
-        specifier: 2.5.0
-        version: 2.5.0
       '@stellar/stellar-sdk':
         specifier: 17.4.0
         version: 17.4.0(debug@4.4.3)

@@ -89,10 +89,6 @@ interface Recorder {
 
 const RETRY = { attempts: 3, initialDelayMs: 1500 } as const;
 
-export function webCryptoAvailable(): boolean {
-  return typeof globalThis.crypto?.getRandomValues === 'function' && typeof globalThis.crypto?.subtle === 'object';
-}
-
 export class Session {
   private readonly network: Network;
   private readonly payer = Keypair.random();

@@ -39,7 +39,7 @@ export function ByteScale() {
   return (
     <figure className={`scale${revealed ? ' is-revealed' : ''}`} ref={ref} aria-labelledby="scale-title">
       <h2 id="scale-title" className="section-title">
-        What gets written on chain, <em>to scale</em>
+        What gets written on chain, drawn to scale
       </h2>
       <p className="scale-lede">
         Each bar’s length is its size in bytes, on one shared scale. A post-quantum signature is about {ratio(SIZES.mlDsa65Signature, SIZES.ed25519Signature)}{' '}
