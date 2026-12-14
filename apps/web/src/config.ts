@@ -1,10 +1,10 @@
 /**
  * Links and network settings for the page, in one place. The repository URL
- * is not final; the hackathon page has no URL yet (shown as plain text).
+ * is not final. A link set to null is shown as plain text.
  */
 export const LINKS = {
   repository: { label: 'Source on GitHub', url: 'https://github.com/UranusLin/bellwether' as string | null },
-  hackathon: { label: 'Stellar Hacks: Full Orbit', url: null as string | null },
+  hackathon: { label: 'Stellar Hacks: Full Orbit', url: 'https://dorahacks.io/hackathon/stellar-hacks-full-orbit' as string | null },
 } as const;
 
 export const RPC_URL = 'https://soroban-testnet.stellar.org';

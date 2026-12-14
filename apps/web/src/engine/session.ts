@@ -30,13 +30,14 @@ import {
   generateMlDsaKey,
   mlDsaSigner,
   prepareInvocation,
-  sendPrepared,
+  submitTransaction,
   signersToScVal,
   simulateRead,
   sizes,
   smartAccountErrorName,
   toHex,
   withRetry,
+  withRpcRetry,
   type AccountAuthorization,
   type AccountSigner,
   type Network,
@@ -52,6 +53,7 @@ import {
 } from '../config';
 import { xlm } from '../format';
 import type { StepId } from '../ledger';
+import { decideResume } from './resume';
 import type { AccountFacts, Phase, Refusal, Rule, RuleSigner, SessionFacts, StepResult, TxRecord } from '../types';
 
 export const NOT_FOUND = 'Error(Contract, #3000)';
@@ -81,13 +83,27 @@ interface Named {
   readonly signer: AccountSigner;
 }
 
+/** A transaction signed and submitted but not yet confirmed. */
+interface Pending {
+  readonly hash: string;
+  /** The transaction's upper time bound, in seconds since the epoch. */
+  readonly maxTime: number;
+  readonly sigBytes: number | null;
+  readonly signedBy: string;
+}
+
+/** What callers of send() use from a confirmed transaction. */
+interface Sent {
+  readonly hash: string;
+  readonly returnValue: xdr.ScVal | undefined;
+}
+
 interface Recorder {
   readonly txs: TxRecord[];
   readonly refusals: Refusal[];
   readonly checks: string[];
 }
 
-const RETRY = { attempts: 3, initialDelayMs: 1500 } as const;
 
 export class Session {
   private readonly network: Network;
@@ -101,6 +117,11 @@ export class Session {
   private readonly classicalB = Keypair.random();
   private readonly mlDsaB = generateMlDsaKey(65);
 
+  /** The step now running; with a label it keys each send. */
+  private step: StepId = 'setup';
+  private readonly pending = new Map<string, Pending>();
+  private readonly completed = new Map<string, { readonly record: TxRecord; readonly sent: Sent }>();
+  private payBefore: bigint | undefined;
   private verifier: string | undefined;
   private verifierCode: SessionFacts['verifierCode'];
   private accountA: string | undefined;
@@ -147,6 +168,7 @@ export class Session {
 
   async run(step: StepId, report: Report): Promise<StepResult> {
     const started = performance.now();
+    this.step = step;
     const rec: Recorder = { txs: [], refusals: [], checks: [] };
     const result = (): StepResult => ({ txs: [...rec.txs], refusals: [...rec.refusals], checks: [...rec.checks], elapsedMs: performance.now() - started });
     try {
@@ -251,7 +273,7 @@ export class Session {
 
   private async pay(rec: Recorder, report: Report): Promise<void> {
     const account = this.need(this.accountA, 'account A');
-    const before = await this.balance(account);
+    const before = (this.payBefore ??= await this.balance(account));
     await this.send(rec, report, `Pay ${xlm(PAYMENT_STROOPS)} XLM from account A to the fee payer, ML-DSA key alone`, this.payFrom(account), [
       { account, contextRuleIds: 1, signers: [this.mlDsaSignerA()] },
     ]);
@@ -381,8 +403,14 @@ export class Session {
   }
 
   /**
-   * Simulates, signs and sends one transaction, with live phases. Network
-   * errors before sending are retried; a refused simulation is not.
+   * Simulates, signs and sends one transaction, with live phases. The RPC
+   * calls retry transport errors (in @bellwether/signer); a refused
+   * simulation is not retried.
+   *
+   * Each send is keyed by its step and label, so running a step again never
+   * sends the same action twice: an action that already succeeded returns
+   * its earlier result, and one whose transaction was submitted but not
+   * confirmed is looked up on chain first (see resume.ts).
    */
   private async send(
     rec: Recorder,
@@ -391,7 +419,26 @@ export class Session {
     operation: xdr.Operation,
     auth: readonly { account: string; contextRuleIds: number; signers: readonly Named[] }[],
     signedBy?: string,
-  ) {
+  ): Promise<Sent> {
+    const key = `${this.step}:${label}`;
+    const signers = signedBy ?? auth.flatMap((a) => a.signers.map((s) => s.label)).join(' + ');
+
+    const done = this.completed.get(key);
+    if (done !== undefined) {
+      rec.txs.push(done.record);
+      return done.sent;
+    }
+
+    const earlier = this.pending.get(key);
+    if (earlier !== undefined) {
+      const landed = await this.resolveEarlier(report, label, earlier);
+      if (landed !== undefined) {
+        const record: TxRecord = { label, ...landed.facts, sigBytes: earlier.sigBytes, signedBy: earlier.signedBy };
+        this.finish(key, rec, record, landed.sent);
+        return landed.sent;
+      }
+    }
+
     let sigBytes: number | null = null;
     const authorizations: AccountAuthorization[] = auth.map((a) => ({
       account: a.account,
@@ -407,25 +454,63 @@ export class Session {
       })),
     }));
     report({ kind: 'simulate', text: `${label}: simulating…` });
-    const prepared = await withRetry(
-      () => {
-        sigBytes = null;
-        return prepareInvocation({ network: this.network, source: this.payer, operation, authorizations });
-      },
-      { ...RETRY, retryable: (e) => !(e instanceof SimulationError) },
-    );
+    const prepared = await prepareInvocation({ network: this.network, source: this.payer, operation, authorizations });
+    const tx = prepared.transaction;
+    tx.sign(this.payer);
+    const hashHex = toHex(tx.hash());
+    this.pending.set(key, { hash: hashHex, maxTime: Number(tx.timeBounds?.maxTime ?? 0), sigBytes, signedBy: signers });
     report({ kind: 'submit', text: `${label}: submitted, waiting for the ledger to close…` });
-    const outcome = await sendPrepared(this.network, prepared, this.payer);
-    rec.txs.push({
+    const outcome = await submitTransaction(this.network, tx, prepared.resources);
+    const record: TxRecord = {
       label,
       hash: outcome.hash,
       feeCharged: outcome.feeCharged,
       rentFeeCharged: outcome.rentFeeCharged,
       envelopeBytes: outcome.envelopeBytes,
       sigBytes,
-      signedBy: signedBy ?? auth.flatMap((a) => a.signers.map((s) => s.label)).join(' + '),
-    });
-    return outcome;
+      signedBy: signers,
+    };
+    const sent: Sent = { hash: outcome.hash, returnValue: outcome.returnValue };
+    this.finish(key, rec, record, sent);
+    return sent;
+  }
+
+  private finish(key: string, rec: Recorder, record: TxRecord, sent: Sent): void {
+    this.pending.delete(key);
+    this.completed.set(key, { record, sent });
+    rec.txs.push(record);
+  }
+
+  /**
+   * Finds out what became of a transaction an earlier attempt submitted.
+   * Returns its result if it landed, or undefined if a new one must be sent.
+   */
+  private async resolveEarlier(
+    report: Report,
+    label: string,
+    earlier: Pending,
+  ): Promise<{ sent: Sent; facts: Pick<TxRecord, 'hash' | 'feeCharged' | 'rentFeeCharged' | 'envelopeBytes'> } | undefined> {
+    for (;;) {
+      report({ kind: 'check', text: `${label}: checking whether the earlier attempt ${earlier.hash.slice(0, 8)}… landed…` });
+      const got = await withRpcRetry(() => this.network.server.getTransaction(earlier.hash));
+      const decision = decideResume(got.status, Date.now() / 1000, earlier.maxTime);
+      if (decision === 'resend') return undefined;
+      if (decision === 'reuse' && got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
+        const meta = got.resultMetaXdr;
+        const ext = meta.type === 'v4' || meta.type === 'v3' ? meta.value.sorobanMeta?.ext : undefined;
+        return {
+          sent: { hash: earlier.hash, returnValue: got.returnValue },
+          facts: {
+            hash: earlier.hash,
+            feeCharged: BigInt(got.resultXdr.feeCharged),
+            rentFeeCharged: ext?.type === 'v1' ? BigInt(ext.v1.rentFeeCharged) : undefined,
+            envelopeBytes: got.envelopeXdr.toXDR().length,
+          },
+        };
+      }
+      report({ kind: 'check', text: `${label}: the earlier attempt is not on chain yet; waiting until it lands or expires…` });
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+    }
   }
 
   /** Signs the call and requires the testnet RPC's enforcing simulation to refuse it with `expected`. Nothing is sent. */
@@ -441,10 +526,7 @@ export class Session {
     const authorizations = auth.map((a) => ({ account: a.account, contextRuleIds: a.contextRuleIds, signers: a.signers.map((n) => n.signer) }));
     let error: unknown;
     try {
-      await withRetry(() => prepareInvocation({ network: this.network, source: this.payer, operation, authorizations }), {
-        ...RETRY,
-        retryable: (e) => !(e instanceof SimulationError),
-      });
+      await prepareInvocation({ network: this.network, source: this.payer, operation, authorizations });
     } catch (e) {
       error = e;
     }
@@ -486,36 +568,26 @@ export class Session {
   }
 
   private async wasmInstalled(hex: string): Promise<boolean> {
-    return withRetry(
-      async () => {
-        try {
-          await this.network.server.getContractWasmByHash(fromHex(hex));
-          return true;
-        } catch (e) {
-          if (isNotFound(e)) return false;
-          throw e;
-        }
-      },
-      RETRY,
-    );
+    try {
+      await withRpcRetry(() => this.network.server.getContractWasmByHash(fromHex(hex)));
+      return true;
+    } catch (e) {
+      if (isNotFound(e)) return false;
+      throw e;
+    }
   }
 
   private async contractWasmHash(contract: string): Promise<string | undefined> {
-    return withRetry(
-      async () => {
-        try {
-          return toHex(hash(await this.network.server.getContractWasmByContractId(contract)));
-        } catch (e) {
-          if (isNotFound(e)) return undefined;
-          throw e;
-        }
-      },
-      RETRY,
-    );
+    try {
+      return toHex(hash(await withRpcRetry(() => this.network.server.getContractWasmByContractId(contract))));
+    } catch (e) {
+      if (isNotFound(e)) return undefined;
+      throw e;
+    }
   }
 
   private read(contract: string, method: string, args: xdr.ScVal[]): Promise<xdr.ScVal> {
-    return withRetry(() => simulateRead(this.network, this.payer.publicKey(), contract, method, args), RETRY);
+    return simulateRead(this.network, this.payer.publicKey(), contract, method, args);
   }
 
   private async balance(id: string): Promise<bigint> {

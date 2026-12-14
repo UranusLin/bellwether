@@ -193,6 +193,11 @@ export function App() {
                   the smart account authorizes, not the account that submits the transaction.
                 </li>
                 <li>
+                  <strong>Losing a key can lock the account.</strong> An account left with only a hybrid rule cannot act if either key is
+                  lost, and OpenZeppelin’s account also lets you remove its last rule. Keep a recovery rule, or test the new key on a real
+                  transaction, before you retire the old one.
+                </li>
+                <li>
                   <strong>Unaudited, testnet only.</strong> The verifier has not been audited.
                 </li>
               </ul>
