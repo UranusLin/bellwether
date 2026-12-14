@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { costTable, COST_NOTES, type CostRow } from './costs.js';
 import { EXPLORER_TX } from './config.js';
@@ -30,6 +31,7 @@ export function writeCostsMarkdown(rows: readonly CostRow[]): string {
     ...rows.map((r) => `- ${r.mode}: [${r.steady.hash}](${EXPLORER_TX}${r.steady.hash})`),
     '',
   ];
+  mkdirSync(dirname(COSTS_MD), { recursive: true });
   writeFileSync(COSTS_MD, lines.join('\n'));
   return 'docs/costs.md';
 }
