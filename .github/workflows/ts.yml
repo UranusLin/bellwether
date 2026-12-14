@@ -28,6 +28,7 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Includes apps/web (pnpm -r), as do the unit tests below.
       - name: Typecheck
         run: pnpm typecheck
 
@@ -35,3 +36,9 @@ jobs:
       # `pnpm test:testnet`) is not run in CI.
       - name: Unit tests
         run: pnpm test
+
+      # Static build of the web demo. It bundles apps/web/verifier/ and fails
+      # if that Wasm differs from its recorded SHA-256. The testnet end-to-end
+      # test (`pnpm web:e2e`) is not run in CI.
+      - name: Build the web demo
+        run: pnpm web:build

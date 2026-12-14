@@ -47,6 +47,15 @@ jobs:
       - name: Build contract Wasm
         run: stellar contract build --package bellwether-verifier --locked
 
+      # apps/web bundles a copy of this Wasm; it must be this build.
+      - name: Check the web demo's verifier copy
+        run: |
+          built=$(sha256sum target/wasm32v1-none/release/bellwether_verifier.wasm | cut -d' ' -f1)
+          bundled=$(sha256sum apps/web/verifier/bellwether_verifier.wasm | cut -d' ' -f1)
+          recorded=$(cut -d' ' -f1 apps/web/verifier/bellwether_verifier.wasm.sha256)
+          echo "built $built, bundled $bundled, recorded $recorded"
+          test "$built" = "$recorded" && test "$bundled" = "$recorded"
+
       - name: Wasm size and interface
         run: |
           wasm=target/wasm32v1-none/release/bellwether_verifier.wasm
