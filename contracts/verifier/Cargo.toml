@@ -1,0 +1,23 @@
+[package]
+name = "bellwether-verifier"
+description = "Soroban verifier that lets OpenZeppelin smart accounts accept ML-DSA (FIPS 204) signatures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+fips204 = "0.5.1"
+proptest = "1"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
