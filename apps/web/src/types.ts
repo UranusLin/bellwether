@@ -78,6 +78,5 @@ export interface SessionFacts {
 
 /** What the engine is doing right now, for the live status line. */
 export interface Phase {
-  readonly kind: 'fund' | 'check' | 'simulate' | 'sign' | 'submit' | 'read' | 'refuse';
   readonly text: string;
 }

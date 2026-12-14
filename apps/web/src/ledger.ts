@@ -47,11 +47,6 @@ export function canRun(state: LedgerState, id: StepId): boolean {
   return !isBusy(state) && (s === 'ready' || s === 'failed');
 }
 
-/** The first step that can run next, or undefined when all are done (or one is running). */
-export function nextRunnable(state: LedgerState): StepId | undefined {
-  return STEP_IDS.find((id) => canRun(state, id));
-}
-
 export function allDone(state: LedgerState): boolean {
   return STEP_IDS.every((id) => state.steps[id].status === 'done');
 }

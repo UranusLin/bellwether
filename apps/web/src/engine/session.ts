@@ -219,13 +219,13 @@ export class Session {
 
   private async setup(rec: Recorder, report: Report): Promise<void> {
     if (!this.fundedPayer) {
-      report({ kind: 'fund', text: 'Asking Friendbot to fund the fee payer…' });
+      report({ text: 'Asking Friendbot to fund the fee payer…' });
       await this.fund(this.payer.publicKey(), report);
       this.fundedPayer = true;
       rec.checks.push('Friendbot funded the fee payer with test XLM.');
     }
 
-    report({ kind: 'check', text: 'Checking OpenZeppelin’s account code on testnet…' });
+    report({ text: 'Checking OpenZeppelin’s account code on testnet…' });
     if (!(await this.wasmInstalled(OZ_ACCOUNT_WASM_HASH))) {
       throw new PrerequisiteMissing(
         `OpenZeppelin’s smart-account code (Wasm ${OZ_ACCOUNT_WASM_HASH.slice(0, 8)}…) is not on testnet any more, probably because testnet was reset. ` +
@@ -234,7 +234,7 @@ export class Session {
     }
     rec.checks.push(`OpenZeppelin v0.8.0 account code ${OZ_ACCOUNT_WASM_HASH.slice(0, 8)}… is installed on testnet`);
 
-    report({ kind: 'check', text: 'Checking OpenZeppelin’s ed25519 verifier on testnet…' });
+    report({ text: 'Checking OpenZeppelin’s ed25519 verifier on testnet…' });
     const edHash = await this.contractWasmHash(OZ_ED25519_VERIFIER);
     if (edHash !== OZ_ED25519_VERIFIER_WASM_HASH) {
       throw new PrerequisiteMissing(
@@ -245,7 +245,7 @@ export class Session {
     rec.checks.push(`OpenZeppelin’s ed25519 verifier ${OZ_ED25519_VERIFIER.slice(0, 8)}… runs the expected code ${edHash.slice(0, 8)}…`);
 
     if (this.verifierCode === undefined) {
-      report({ kind: 'check', text: 'Looking for the Bellwether verifier code on testnet…' });
+      report({ text: 'Looking for the Bellwether verifier code on testnet…' });
       if (await this.wasmInstalled(wasmSha256)) {
         this.verifierCode = 'already installed';
         rec.checks.push(`The verifier code ${wasmSha256.slice(0, 8)}… was already installed on testnet; it is installed by hash, so it is the same bytes.`);
@@ -452,7 +452,7 @@ export class Session {
     auth: readonly { account: string; contextRuleIds: number; signers: readonly Named[] }[],
   ): Promise<void> {
     this.signal.throwIfAborted();
-    report({ kind: 'refuse', text: `${label}: signing and asking testnet to check it…` });
+    report({ text: `${label}: signing and asking testnet to check it…` });
     const authorizations = auth.map((a) => ({ account: a.account, contextRuleIds: a.contextRuleIds, signers: a.signers.map((n) => n.signer) }));
     let error: unknown;
     try {
@@ -498,7 +498,6 @@ export class Session {
           sleep: this.sleep,
           onRetry: (e, _attempt, delayMs) =>
             report({
-              kind: 'fund',
               text: isRateLimited(e)
                 ? `Waiting for Friendbot, which is rate-limiting new accounts; trying again in ${Math.round(delayMs / 1000)} s…`
                 : `Waiting for Friendbot; trying again in ${Math.round(delayMs / 1000)} s…`,
@@ -552,7 +551,7 @@ export class Session {
   }
 
   private async readA(rec: Recorder, report: Report): Promise<void> {
-    report({ kind: 'read', text: 'Reading account A’s rules back from the chain…' });
+    report({ text: 'Reading account A’s rules back from the chain…' });
     const account = this.need(this.accountA, 'account A');
     this.rulesA = await this.rules(account, [this.classicalSignerA(), this.mlDsaSignerA()]);
     this.balanceA = await this.balance(account);
@@ -560,7 +559,7 @@ export class Session {
   }
 
   private async readB(rec: Recorder, report: Report): Promise<void> {
-    report({ kind: 'read', text: 'Reading account B’s rules back from the chain…' });
+    report({ text: 'Reading account B’s rules back from the chain…' });
     const account = this.need(this.accountB, 'account B');
     this.rulesB = await this.rules(account, [this.classicalSignerB(), this.mlDsaSignerB()]);
     rec.checks.push(`Read back from the chain: account B has ${describeRules(this.rulesB)}.`);

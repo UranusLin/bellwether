@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { allDone, canRun, initialLedger, isBusy, ledgerReducer, nextRunnable, STEP_IDS, type LedgerState } from './ledger';
+import { allDone, canRun, initialLedger, isBusy, ledgerReducer, STEP_IDS, type LedgerState, type StepId } from './ledger';
+
+const runnable = (s: LedgerState): StepId[] => STEP_IDS.filter((id) => canRun(s, id));
 import type { StepResult } from './types';
 
 const result: StepResult = { txs: [], refusals: [], checks: [], elapsedMs: 1 };
@@ -12,7 +14,7 @@ describe('ledger state machine', () => {
   it('starts with only the first step ready', () => {
     const s = initialLedger();
     expect(STEP_IDS.map((id) => s.steps[id].status)).toEqual(['ready', 'locked', 'locked', 'locked', 'locked', 'locked', 'locked']);
-    expect(nextRunnable(s)).toBe('setup');
+    expect(runnable(s)).toEqual(['setup']);
   });
 
   it('unlocks steps in order', () => {
@@ -23,7 +25,7 @@ describe('ledger state machine', () => {
     expect(s.steps.setup.status).toBe('done');
     expect(s.steps.create.status).toBe('ready');
     expect(s.steps.add.status).toBe('locked');
-    expect(nextRunnable(s)).toBe('create');
+    expect(runnable(s)).toEqual(['create']);
   });
 
   it('runs one step at a time', () => {
@@ -31,7 +33,7 @@ describe('ledger state machine', () => {
     s = ledgerReducer(s, { type: 'start', id: 'create' });
     expect(isBusy(s)).toBe(true);
     expect(canRun(s, 'create')).toBe(false);
-    expect(nextRunnable(s)).toBeUndefined();
+    expect(runnable(s)).toEqual([]);
     s = ledgerReducer(s, { type: 'phase', id: 'create', text: 'simulating' });
     expect(s.steps.create.phase).toBe('simulating');
   });
@@ -50,7 +52,7 @@ describe('ledger state machine', () => {
     expect(s.steps.setup).toEqual({ status: 'failed', error: 'friendbot down', result });
     expect(s.runningAll).toBe(false);
     expect(s.steps.create.status).toBe('locked');
-    expect(nextRunnable(s)).toBe('setup');
+    expect(runnable(s)).toEqual(['setup']);
     s = runToDone(s, 'setup');
     expect(s.steps.setup.error).toBeUndefined();
   });
@@ -59,7 +61,7 @@ describe('ledger state machine', () => {
     let s = initialLedger();
     for (const id of STEP_IDS) s = runToDone(s, id);
     expect(allDone(s)).toBe(true);
-    expect(nextRunnable(s)).toBeUndefined();
+    expect(runnable(s)).toEqual([]);
     expect(ledgerReducer(s, { type: 'reset' })).toEqual(initialLedger());
   });
 });

@@ -106,14 +106,14 @@ export class Sender {
       signers: a.signers.map((n) => ({
         signer: n.signer.signer,
         sign: async (digest: Uint8Array) => {
-          report({ kind: 'sign', text: `Signing the account’s auth digest with ${n.label}…` });
+          report({ text: `Signing the account’s auth digest with ${n.label}…` });
           const sig = await n.signer.sign(digest);
           sigBytes = (sigBytes ?? 0) + sig.length;
           return sig;
         },
       })),
     }));
-    report({ kind: 'simulate', text: `${label}: simulating…` });
+    report({ text: `${label}: simulating…` });
     const prepared = await prepareInvocation({ network: this.network, source: this.payer, operation, authorizations });
     // Nothing has been sent yet: stop here if the session was abandoned.
     signal.throwIfAborted();
@@ -132,7 +132,7 @@ export class Sender {
   }
 
   private async submit(key: string, label: string, p: Pending, report: Report): Promise<{ record: TxRecord; sent: Sent }> {
-    report({ kind: 'submit', text: `${label}: submitted, waiting for the ledger to close…` });
+    report({ text: `${label}: submitted, waiting for the ledger to close…` });
     const outcome = await submitTransaction(this.network, p.tx, p.resources);
     return this.finish(key, {
       record: {
@@ -157,7 +157,7 @@ export class Sender {
   /** Looks up the earlier transaction. Returns its result, or undefined when a new one must be built. */
   private async resume(key: string, label: string, p: Pending, report: Report, signal: AbortSignal) {
     signal.throwIfAborted();
-    report({ kind: 'check', text: `${label}: checking whether the earlier attempt ${p.hash.slice(0, 8)}… landed…` });
+    report({ text: `${label}: checking whether the earlier attempt ${p.hash.slice(0, 8)}… landed…` });
     const got = await withRpcRetry(() => this.network.server.getTransaction(p.hash), this.network.retry);
     const decision = decideResume(got.status, this.now() / 1000, p.maxTime);
     if (decision === 'resend') {
