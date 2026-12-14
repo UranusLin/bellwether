@@ -27,8 +27,8 @@ The story. Every step runs in `pnpm demo`:
 3. Pay out of the account with the ML-DSA key alone.
 4. Hybrid mode, on a second account B: one rule that needs both keys, then remove B's Ed25519-only rule so that only the hybrid rule remains.
 5. Retire the Ed25519 key on account A by removing its rule, so that only the ML-DSA key remains.
-6. Issuer scenario: account A becomes the admin of a new asset's Stellar Asset Contract, and the issuer account is locked. See [Issuer scenario](#issuer-scenario).
-7. A cost table measured in the same run. See [Costs](#costs).
+6. Issuer scenario: after step 5, account A becomes the admin of a new asset's Stellar Asset Contract, proves it can act with the ML-DSA key, and only then is the issuer account locked. See [Issuer scenario](#issuer-scenario).
+7. Cost tables measured in the same run, with each fee split into its parts. See [Costs](#costs).
 
 Steps 4 and 5 use two accounts because they end in different places. A moves all the way to ML-DSA only; B shows the hybrid policy as the place an owner stops. On one account, a hybrid rule next to the single-key rules would not be stronger, because either single-key rule could still be selected.
 
@@ -66,7 +66,7 @@ scripts/build-upstream-account.sh   # what the walkthrough runs; prints the Wasm
 pnpm demo --local-upstream          # forces this path even when testnet has the deployed build
 ```
 
-The script clones OpenZeppelin/stellar-contracts at tag `v0.8.0` into `.cache/upstream/`, which is git-ignored. It checks that the tag is commit `ddc327eb92d63709436da3a8455f641c2d5476c5` and builds `multisig-account-example` and `multisig-ed25519-verifier-example` with the Stellar CLI and Rust 1.91.1. No upstream source or binary is committed here. With Stellar CLI 30.0.1 the account Wasm comes out at 48,273 bytes with hash `e56226e72ec1b162bf5bb171e671fca48b6b04caa89c94bcb703162299b08b57`. That is the same size as the deployed build but a different hash. Smart Account Kit built with Stellar CLI 28.1.0, and the walkthrough prints the difference when it uses a local build. A `--quick --local-upstream` run on 2026-12-15 uploaded that account Wasm for 75,011,997 stroops, almost all of it rent, and deployed a new Ed25519 verifier instance. Steps 1 to 3 then passed on both.
+The script clones OpenZeppelin/stellar-contracts at tag `v0.8.0` into `.cache/upstream/`, which is git-ignored. It checks that the tag is commit `ddc327eb92d63709436da3a8455f641c2d5476c5` and builds `multisig-account-example` and `multisig-ed25519-verifier-example` with the Stellar CLI and Rust 1.91.1. No upstream source or binary is committed here. With Stellar CLI 30.0.1 both hashes differ from the deployed builds. The account Wasm comes out at 48,273 bytes with hash `e56226e72ec1b162bf5bb171e671fca48b6b04caa89c94bcb703162299b08b57`: the same size as the deployed build (`c514d35e…`) but a different hash. The Ed25519 verifier Wasm comes out at 1,848 bytes with hash `ea4f36e8f8caee313e32a7058dc130adbe944fb6a47e8612553a30c4df2838f8`, not the deployed instance's `60e8798d…`, which was built from a different commit. Smart Account Kit built with Stellar CLI 28.1.0. The walkthrough prints the account hash difference when it uses a local build, and the hash of the Ed25519 verifier it deploys. A `--quick --local-upstream` run on 2026-12-15 uploaded that account Wasm for 75,011,997 stroops, almost all of it rent, and deployed a new Ed25519 verifier instance. Steps 1 to 3 then passed on both.
 
 Each refusal below is checked in simulation with `__check_auth` enforced, so nothing is sent. The issuer check is the exception: that transaction is sent, and the network rejects it.
 
@@ -86,7 +86,7 @@ Hybrid mode relies on two rules in OpenZeppelin v0.8.0 (`smart_account/storage.r
 
 Rotating the key on account A takes two transactions: step 2 adds the ML-DSA rule, and step 5 removes the Ed25519 rule.
 
-The output of a second `pnpm demo` run in a fresh clone on 2026-12-15, trimmed:
+The output of a `pnpm costs` run on 2026-12-15 (local time; 2026-12-14 UTC), trimmed. `pnpm costs` runs the same walkthrough as `pnpm demo` and also writes `docs/costs.md`:
 
 ```text
 Setup
@@ -95,20 +95,21 @@ Setup
                      OpenZeppelin v0.8.0 multisig smart-account example, the build Smart Account
                      Kit recommends, already on testnet; used as deployed, not modified
   ed25519 verifier   CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4 (OpenZeppelin, existing instance, Wasm 60e8798d…)
-        ML-DSA verifier = CD2X5MSLOYWXHCV36IAGTPRD6WMNG2AAGQJXLOUSCIPXMDAFCXQN77R7
+        ML-DSA verifier = CAIAELCILXN46W2ZPF7HJRZMC7L4Y53K23HG2QSLR7Q2EAH2WORVRQO7
   ...
 
 Step 1. ...
 Step 2. ...
+
 Step 3. Account A: pay with the ML-DSA key alone
   ok    refused: a corrupted ML-DSA signature
         Error(Crypto, InvalidInput), Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    Pay 1 XLM from A, ML-DSA key alone (first use)
-        https://stellar.expert/explorer/testnet/tx/a3527c904a1ca123b13531dc1c81ba369fc803ad8658404f930974150d9442a3
-        fee 544,920 stroops, of which rent 523,094; 6644 bytes
+        https://stellar.expert/explorer/testnet/tx/3a5b6ad26c4d2de11a478f52f68d304633a5df302b0a80387026ca3126b06bde
+        fee 552,450 stroops, of which rent 530,623; 6644 bytes
   ok    Pay 1 XLM from A again (steady state)
-        https://stellar.expert/explorer/testnet/tx/fa811c6e462c781e06bcd0a7bc14a377fb9808229f2cd5242738e35351585e01
-        fee 23,158 stroops, of which rent 1,333; 6644 bytes
+        https://stellar.expert/explorer/testnet/tx/1d6d4d1edff87b81b5b1064a291654cef8d5296ca6f4bd9377c993256a381728
+        fee 23,160 stroops, of which rent 1,334; 6644 bytes
   check account A 5 → 3 XLM; recipient received 2 XLM
 
 Step 4. Hybrid mode, on a second account B: one rule that needs both keys
@@ -116,38 +117,44 @@ Step 4. Hybrid mode, on a second account B: one rule that needs both keys
   a rule without policies is satisfied only when every one of its signers signs
   (get_validated_context_by_id), and a signature from a signer outside the selected rule is
   refused (do_check_auth). So a policy-free rule with two signers requires both.
-  ...  (create and fund account B)
+  ok    Create account B
+        https://stellar.expert/explorer/testnet/tx/288db95d77ca9225a507e8aef00dde4cb9cdea4d3804721c549cfaf047b2d4bb
+        fee 277,698 stroops, of which rent 267,201; 1172 bytes
+        account B = CAB3DNAXEKMQYRZZNJIYDWOZ7QQGDAWIHTXKKM4FDSYLJWGMNWCCZB63
+  ok    Fund account B with 5 XLM
+        https://stellar.expert/explorer/testnet/tx/509dc22d739e2aa25f7555494d6569eda9ab5f95b60cf18e6776b435cf6f41b2
+        fee 288,416 stroops, of which rent 282,112; 732 bytes
   ok    Pay 1 XLM from B, ed25519 key under rule 0 (first use)
-        https://stellar.expert/explorer/testnet/tx/3468cc39454921fc6dab1d6f4e11d799bd53c1c0ebc617291599cb9e62cd0096
-        fee 525,327 stroops, of which rent 515,514; 1440 bytes
+        https://stellar.expert/explorer/testnet/tx/20b1f4674fac25e823f8de5748250bacf7db4b9bbcf767d4857045cb7cf61d7d
+        fee 532,747 stroops, of which rent 522,933; 1440 bytes
   ok    Pay 1 XLM from B, ed25519 key again (steady state)
-        https://stellar.expert/explorer/testnet/tx/779fe9f4ea1e4697612c4300446d6616f39378d48aecc327a142626abfbba499
-        fee 11,145 stroops, of which rent 1,333; 1440 bytes
+        https://stellar.expert/explorer/testnet/tx/9b1e9908e4e99431068bd49ff8aea9cf2f4e2850fd8f3e8fe41b0fbea3d5a484
+        fee 11,147 stroops, of which rent 1,334; 1440 bytes
   ok    Add rule 1 = [ed25519, ML-DSA-65], signed by the ed25519 key under rule 0
-        https://stellar.expert/explorer/testnet/tx/f2420e97eb9834c07c31896ac45f33b7f99eac96cf0c716cf7868b6a91714e1d
-        fee 350,731 stroops, of which rent 333,667; 2120 bytes
+        https://stellar.expert/explorer/testnet/tx/66afceb6e80197a3100fd18d45d61358f3b81ca1f955d7167d877eedd5fdfdd6
+        fee 355,476 stroops, of which rent 338,412; 2120 bytes
         the signer map in each hybrid authorization holds the ed25519 signer, then the ML-DSA signer (host order of their verifier addresses)
   ok    refused: the ed25519 key alone under the hybrid rule
         Error(Contract, #3002) = UnvalidatedContext, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    refused: the ML-DSA key alone under the hybrid rule
         Error(Contract, #3002) = UnvalidatedContext, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    Pay 1 XLM from B, both keys under the hybrid rule (first use)
-        https://stellar.expert/explorer/testnet/tx/46d4f826dcad238f89b323eb726954e55c651df23a6b426cb744b291486ba310
-        fee 549,865 stroops, of which rent 526,883; 6992 bytes
+        https://stellar.expert/explorer/testnet/tx/c075a3ba1ddccaa958c2faacc983d1da265bbd73aa39840c8546cf8aee4e1c42
+        fee 557,451 stroops, of which rent 534,467; 6992 bytes
   ok    Pay 1 XLM from B, both keys again (steady state)
-        https://stellar.expert/explorer/testnet/tx/3092d8526147c46d4f50d2a2848d7890e6f83355c8de88d3a49808b4e39268b4
-        fee 24,314 stroops, of which rent 1,333; 6992 bytes
+        https://stellar.expert/explorer/testnet/tx/f2a80387b7e616c1270e652bca3b5a74952f4dd343a1b861ad776a441e1f6874
+        fee 24,317 stroops, of which rent 1,334; 6992 bytes
   ok    Remove rule 0 (ed25519 alone), signed by both keys under the hybrid rule
-        https://stellar.expert/explorer/testnet/tx/40654cb822ddae9450929d31fda058c4afc9909c997dcc1ca6f47ba7d1af5b30
-        fee 24,186 stroops, of which rent 1,333; 6712 bytes
+        https://stellar.expert/explorer/testnet/tx/0f9b42eb95c5094a9df60b59d8e9c7ea45624c0d86fd6d4eb1aa70ed8b53c521
+        fee 24,187 stroops, of which rent 1,334; 6712 bytes
   check account B has one rule left: the hybrid rule
   ok    refused: the ed25519 key alone under its old rule 0
         Error(Contract, #3000) = ContextRuleNotFound, Error(Auth, InvalidAction); in simulation; nothing was sent
 
 Step 5. Account A: retire the ed25519 key, so only the ML-DSA key remains
   ok    Remove rule 0 (ed25519), signed by the ML-DSA key under rule 1
-        https://stellar.expert/explorer/testnet/tx/56db075cfbdb2f8358c22cae45e0dab5bddc179f1f41ab79a47a2f78b5ec72d4
-        fee 24,880 stroops, of which rent 1,333; 6564 bytes
+        https://stellar.expert/explorer/testnet/tx/c5fa0a2f4b7be554ca9e3c0b91a89456341322f2be27c4ac4c0891db1f36621c
+        fee 24,883 stroops, of which rent 1,334; 6564 bytes
   check account A has one rule left: rule 1, the ML-DSA-65 key
   rotation took two transactions: step 2 added the ML-DSA rule, this one removed the ed25519 rule
   ok    refused: the ed25519 key under its old rule 0
@@ -155,76 +162,95 @@ Step 5. Account A: retire the ed25519 key, so only the ML-DSA key remains
   ok    refused: the ed25519 key under rule 1
         Error(Contract, #3002) = UnvalidatedContext, Error(Auth, InvalidAction); in simulation; nothing was sent
   ok    Pay 1 XLM from A, ML-DSA key alone, after the retirement
-        https://stellar.expert/explorer/testnet/tx/7a6da01038cf3ffbe05e53f86de17e40d1633eebfa7d54a11f852737bdb02d3e
-        fee 23,158 stroops, of which rent 1,333; 6644 bytes
+        https://stellar.expert/explorer/testnet/tx/dd143eb2d24a9a1a284d4db0727cb9adcf2644cd383cc0eba655befe3d841c26
+        fee 23,160 stroops, of which rent 1,334; 6644 bytes
 
 Step 6. Issuer: account A becomes the admin of a new asset, authorized by ML-DSA
-  issuer GAQT5AMNPJS4ZWWODKXEIRDEZSUMKEBZQK3D7HLGQPBP2OGUTI3IV62F (new classic account), asset BWFUND, holder GAP5DTBULFSNCYGVRBM6VEA6V33HVGI6VW6UHWWHT72AS77VDUVUZ2JD
+  issuer GCQJTDT3AFKQQI6DEHNQMSB7KDASGNNGLD5C6DXWWUHT4HFRCGNNQHPM (new classic account), asset BWFUND, holder GDCOFLNY75HKS5AU7CBK4MOBCNRX32ZFEO277ZA4FXT6LGUW67CY4H3Y
   ok    Issuer sets AUTH_REVOCABLE and AUTH_CLAWBACK_ENABLED
-        https://stellar.expert/explorer/testnet/tx/96acc5ddf7a2fe992c1219941125023e7c3e65d798c0dfb9cebca109f0d17d47
+        https://stellar.expert/explorer/testnet/tx/bfd00d4aa84ad9fd8900c13821125c2cea9a650ae7a5079d07f32fe5d1d7515a
         fee 100 stroops; 208 bytes
   ok    Holder opens a BWFUND trustline
-        https://stellar.expert/explorer/testnet/tx/68563c51ffe4ca91575a4b73ccada7ec315644ac05b298089bccd2b979389259
+        https://stellar.expert/explorer/testnet/tx/6b53ae6ec3daf49100140d1ec2c2fec9dd6dec10432e525b73c824022eb04dc3
         fee 100 stroops; 228 bytes
   ok    Deploy the Stellar Asset Contract for BWFUND
-        https://stellar.expert/explorer/testnet/tx/2c46a16befc7ac77ad4eb2ffbb1b2d4cdf92ed68a69dfae76e8a375ab32e745b
-        fee 144,987 stroops, of which rent 141,992; 316 bytes
-        asset contract CA4LAZ6PUWXFHHKSGGIHGQODN4U4N4LHEJE6II5YTDDJGOYY54CH7AHN
+        https://stellar.expert/explorer/testnet/tx/87fd097798e90ad8b11ac3d3d6bb349b72722e4f9702c00717bd55160f0cdf64
+        fee 147,027 stroops, of which rent 144,032; 316 bytes
+        asset contract CC3UE6SHZWZVDJJ3ONNGHA5JUZL3IZ4TLSM62OHJJ7E6XY4VL7RJ3PVN
+  account A has one rule left (step 5): rule 1, the ML-DSA-65 key
   ok    set_admin(account A), signed by the issuer as current admin
-        https://stellar.expert/explorer/testnet/tx/e7668eeaee0a1a62a7e9a6ecbc5f51878c8844e4572cd5c92e5ca20579a47751
+        https://stellar.expert/explorer/testnet/tx/b9f216a153783f48496b064ad5cc98f9640568d3daa789bf4ed73b430f6af149
         fee 3,786 stroops; 460 bytes
   check the asset contract’s admin is now account A
+  before locking the issuer, prove that account A can act as admin with the ML-DSA key alone:
+  ok    set_authorized(holder, true), a harmless admin call, authorized by the ML-DSA key alone
+        https://stellar.expert/explorer/testnet/tx/54ed25babbdf00ef425f337d119fb66bd6a3e1ac46be28d56d7d0d8023cb26b0
+        fee 20,180 stroops, of which rent 1,334; 6496 bytes
   The issuer key is classical and still controls the classic side of the asset: it could issue
-  with a classic payment, change trustline flags or claw back outside the contract. Lock it:
+  with a classic payment, change trustline flags or claw back outside the contract. Lock it.
+  The lock cannot be undone. This is a testnet demonstration that throws its keys away: do not
+  copy it to mainnet as is. There, test the admin path first and keep a way to recover the
+  admin account (see README, Limits) before locking an issuer.
   ok    Issuer sets its master key weight to 0 (no other signers)
-        https://stellar.expert/explorer/testnet/tx/1a0c58e7a8d6a3c4f35542f0e7553949d61e6a8039267b03119409d3d202bb13
+        https://stellar.expert/explorer/testnet/tx/e3a42da19b2d078b2d9a3268f49cba91b7f1adcb36330f33687760154eb1dba2
         fee 100 stroops; 208 bytes
   ok    refused: the locked issuer key tries to issue 1 BWFUND with a classic payment
         txBadAuth; by the network; nothing was applied
   account A now administers the asset; each call below is authorized by the ML-DSA key alone (rule 1)
   ok    mint 1000 BWFUND to the holder
-        https://stellar.expert/explorer/testnet/tx/7df96c6006d00fc8168282afe0fd466d294fbcda7052d0660cd5fa1b10843c4a
-        fee 21,484 stroops, of which rent 1,333; 6496 bytes
+        https://stellar.expert/explorer/testnet/tx/376b7ad4df93de10cca24e1f287e560c1fdce74e2b435de746398d637b7ac90b
+        fee 21,485 stroops, of which rent 1,334; 6496 bytes
         holder: 1000 BWFUND, authorized
   ok    set_authorized(holder, false): freeze
-        https://stellar.expert/explorer/testnet/tx/d0150cda14aaa69bcf477f079c7ac5628603a8e60cc5f8310594f066f8c13977
-        fee 22,390 stroops, of which rent 1,333; 6536 bytes
+        https://stellar.expert/explorer/testnet/tx/fb5c2f64edb5e3b2dd3685abb8a26ed5fae42605763a9e82fb5145ef0e63a9c7
+        fee 22,391 stroops, of which rent 1,334; 6536 bytes
         holder: 1000 BWFUND, frozen (not authorized)
   ok    set_authorized(holder, true): unfreeze
-        https://stellar.expert/explorer/testnet/tx/6616665b0d0abb18d079580978894d23507a2a6ae0a27ea8dac7b2c5f10d2ea3
-        fee 21,484 stroops, of which rent 1,333; 6496 bytes
+        https://stellar.expert/explorer/testnet/tx/5481ae0b9eb45b5e8b8d26fe85a72693b5dcff8c5e381e871c34aa685d6f6211
+        fee 21,485 stroops, of which rent 1,334; 6496 bytes
         holder: 1000 BWFUND, authorized
   ok    clawback 250 BWFUND from the holder
-        https://stellar.expert/explorer/testnet/tx/7ca2a6576530268784560344222664ae03b228b23192261187b22337e62717c5
-        fee 21,512 stroops, of which rent 1,333; 6504 bytes
+        https://stellar.expert/explorer/testnet/tx/75e7f8b33c878404eebe3e80871fc32fd6f51999b1e3400de5c8ca3e48dda07a
+        fee 21,513 stroops, of which rent 1,334; 6504 bytes
         holder: 750 BWFUND, authorized
 
 Step 7. Costs measured in this run
-  ...
+  ...  (scratch account C: ML-DSA-44 and ML-DSA-87 transfers)
+
   Signing mode                Sig data (B)  Fee, steady (stroops)  Tx size (B)  Instructions  Fee, first use  Rent, first use
   --------------------------  ------------  ---------------------  -----------  ------------  --------------  ---------------
-  ed25519                               64                 11,145         1440     2,526,655         525,327          515,514
-  ML-DSA-44                           3732                 19,490         5112     3,661,433          19,490            1,333
-  ML-DSA-65                           5261                 23,158         6644     4,756,217         544,920          523,094
-  ML-DSA-87                           7219                 27,949         8600     6,519,582         549,712          523,095
-  hybrid ed25519 + ML-DSA-65          5325                 24,314         6992     6,083,075         549,865          526,883
-  ...
+  ed25519                               64                 11,147         1440     2,527,353         532,747          522,933
+  ML-DSA-44                           3732                 19,492         5112     3,664,946          19,492            1,334
+  ML-DSA-65                           5261                 23,160         6644     4,759,730         552,450          530,623
+  ML-DSA-87                           7219                 27,951         8600     6,523,095         557,241          530,623
+  hybrid ed25519 + ML-DSA-65          5325                 24,317         6992     6,087,902         557,451          534,467
+
+  Steady-state fee by part (stroops):
+  Signing mode                Tx size    CPU  Ledger entries  Ledger bytes  Events   Rent  Inclusion   Total
+  --------------------------  -------  -----  --------------  ------------  ------  -----  ---------  ------
+  ed25519                       3,734    759           4,531           220     469  1,334        100  11,147
+  ML-DSA-44                    11,738  1,100           4,531           220     469  1,334        100  19,492
+  ML-DSA-65                    15,078  1,428           4,531           220     469  1,334        100  23,160
+  ML-DSA-87                    19,340  1,957           4,531           220     469  1,334        100  27,951
+  hybrid ed25519 + ML-DSA-65   15,836  1,827           4,531           220     469  1,334        100  24,317
+
+  ...  (notes, as in docs/costs.md)
 
 Summary
-  verifier    CD2X5MSLOYWXHCV36IAGTPRD6WMNG2AAGQJXLOUSCIPXMDAFCXQN77R7
-  account A   CAAOUVXMJHPMMPOM2V6QRDJTEYIHS4XT7KYZ5QRPAL5PVS7UED4DQFD2 (ML-DSA-65 key only, after step 5)
-  account B   CDRI6Z43DBLFK4IXWSM3AQJZNTERKLBDZMRKHDWNGFPI2NMYC7QHFHVE (hybrid rule only)
-  asset       BWFUND issued by GAQT5AMNPJS4ZWWODKXEIRDEZSUMKEBZQK3D7HLGQPBP2OGUTI3IV62F (locked), contract CA4LAZ6PUWXFHHKSGGIHGQODN4U4N4LHEJE6II5YTDDJGOYY54CH7AHN
+  verifier    CAIAELCILXN46W2ZPF7HJRZMC7L4Y53K23HG2QSLR7Q2EAH2WORVRQO7
+  account A   CCAABNP2LEERJ55FBXOG27FKFABEUVBEO6VEYR6I5VTG3MYPNH3S6LPF (ML-DSA-65 key only, after step 5)
+  account B   CAB3DNAXEKMQYRZZNJIYDWOZ7QQGDAWIHTXKKM4FDSYLJWGMNWCCZB63 (hybrid rule only)
+  asset       BWFUND issued by GCQJTDT3AFKQQI6DEHNQMSB7KDASGNNGLD5C6DXWWUHT4HFRCGNNQHPM (locked), contract CC3UE6SHZWZVDJJ3ONNGHA5JUZL3IZ4TLSM62OHJJ7E6XY4VL7RJ3PVN
   refused     9 invalid authorizations
   ...  (one row per transaction)
 
-Done in 78 s.
+Done in 99 s.
 ```
 
 Notes on the output:
 
 - Fees are what the network charged. Most of the large fees are rent; see [Costs](#costs).
-- Warm, with the verifier already built, full runs took 75 to 89 seconds, and `--quick` took 41 seconds. In a fresh clone, the first run took 95 seconds including the verifier build, and the second took 78. Testnet confirms a transaction about every 5 seconds.
+- Full runs typically take 1.5 to 2 minutes on a warm machine; the first run in a new clone also builds the contract. Measured on 2026-12-15 on an Apple Silicon Mac: warm full runs took 93 and 99 seconds, and `pnpm test:testnet` 97 and 101 seconds. In a new clone, the first full run took 110 seconds including the contract build (with the Cargo cache already filled). `--quick` took 56 and 61 seconds. Testnet confirms a transaction about every 5 seconds.
 - Cold, the first run also builds the verifier, and the walkthrough streams that build's output. With Rust 1.91.1 already installed, an empty Cargo cache and an empty target directory, the build took 27 seconds on an Apple Silicon Mac, including downloading the crates. It produced the same Wasm hash as the warm builds. A machine without the pinned toolchain first downloads it through rustup; that download was not measured.
 - The verifier Wasm hash in the output is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first. An upload of an earlier 3847-byte build of the verifier through the same helper cost 11,065 stroops.
 
@@ -266,7 +292,8 @@ What the page does:
 - It makes every key in the page: a fee payer, which Friendbot funds, and ed25519 and ML-DSA-65 keys for two accounts. Keys stay in the page's memory and are never shown; a reload starts a new session.
 - Step 0 checks that OpenZeppelin's account code and ed25519 verifier (the ones the walkthrough uses) are on testnet, and says so if testnet was reset. It uploads the verifier code if testnet lacks it and deploys a new verifier instance for the session.
 - Steps 1 to 6 follow the walkthrough: create account A with an ed25519 key, add the ML-DSA-65 key, pay with it alone, two refusals in simulation, retire the ed25519 key, then hybrid mode on account B. Each step lists its transactions with explorer links, fees and sizes, and the session panel shows each account's rules as read back from the chain.
-- The issuer scenario and the cost table are not run by the page. It shows `docs/costs.md` as `pnpm costs` measured it, labelled with that file's date and commit.
+- The issuer scenario and the cost tables are not run by the page. It is built from `docs/costs.json`, the same rows `pnpm costs` writes to `docs/costs.md`, labelled with their date and commit.
+- Running a failed step again does not repeat what already happened. Actions that succeeded are not sent again, and for a transaction that was submitted but not confirmed, the page asks the network what became of it, and waits until it lands or expires, before sending a new one.
 
 The verifier Wasm in the page is `apps/web/verifier/bellwether_verifier.wasm`, a copy of `stellar contract build --package bellwether-verifier --locked` (Stellar CLI 30.0.1, Rust 1.91.1). Its SHA-256 is recorded next to it in `bellwether_verifier.wasm.sha256`, and `pnpm web:build` fails if the two differ. The Rust CI job rebuilds the contract and fails if the build differs from the recorded hash. To rebuild and compare by hand:
 
@@ -275,16 +302,17 @@ pnpm --filter @bellwether/web verifier-wasm            # rebuild and compare
 pnpm --filter @bellwether/web verifier-wasm --update   # after a contract change: copy the build and record its hash
 ```
 
-`pnpm web:e2e` builds the page, serves it, and runs a Playwright test in headless Chromium that presses "Run all" and waits for every step to pass on testnet. It also checks the refusals and confirms one transaction through the RPC. It saves full-page screenshots to `apps/web/screenshots/`, which is git-ignored. It downloads Chromium for Playwright the first time. It is not part of `pnpm test` and does not run in CI. A run on 2026-12-15 took 94 seconds for 12 transactions. `pnpm web:e2e` runs Chromium. On 2026-12-15 the same test also passed, once each, in Playwright's Firefox and WebKit builds; desktop Safari and mobile browsers have not been tried.
+`pnpm web:e2e` builds the page, serves it, and runs a Playwright test in headless Chromium that presses "Run all" and waits for every step to pass on testnet. It also checks the refusals and confirms one transaction through the RPC. It saves full-page screenshots to `apps/web/screenshots/`, which is git-ignored. It downloads Chromium for Playwright the first time. It is not part of `pnpm test` and does not run in CI. Runs on 2026-12-15 took 80 to 99 seconds for the 12 transactions. `pnpm web:e2e` runs Chromium. On 2026-12-15 the same test also passed, once each, in Playwright's Firefox and WebKit builds; desktop Safari and mobile browsers have not been tried.
 
 ## Issuer scenario
 
 A tokenized fund's issuer keeps admin rights over its asset for years: minting, freezing holders and clawing back. Step 6 moves those rights behind an ML-DSA key:
 
-1. A new issuer account sets `AUTH_REVOCABLE` and `AUTH_CLAWBACK_ENABLED`. A holder opens a trustline, and the asset's Stellar Asset Contract is deployed.
-2. The issuer, as the contract's current admin, calls `set_admin(account A)`. A is the account from steps 1 to 5, whose only rule now holds the ML-DSA-65 key.
-3. The issuer locks its own account by setting its master key weight to 0. It has no other signers.
-4. Account A calls `mint`, `set_authorized(false)`, `set_authorized(true)` and `clawback` on the asset contract. The ML-DSA key alone authorizes each call. The holder's balance goes 1000, 1000 (frozen), 1000, 750.
+1. While accounts A and B work, a new issuer account sets `AUTH_REVOCABLE` and `AUTH_CLAWBACK_ENABLED`, a holder opens a trustline, and the asset's Stellar Asset Contract is deployed.
+2. After step 5, the issuer, as the contract's current admin, calls `set_admin(account A)`. A's only rule then holds the ML-DSA-65 key. The walkthrough reads the contract's admin back.
+3. Account A calls `set_authorized(holder, true)`, authorized by the ML-DSA key alone. The holder is already authorized, so this changes nothing, but it proves that A can act as admin before anything irreversible happens.
+4. Only then does the issuer lock its own account by setting its master key weight to 0. It has no other signers.
+5. Account A calls `mint`, `set_authorized(false)`, `set_authorized(true)` and `clawback` on the asset contract. The ML-DSA key alone authorizes each call. The holder's balance goes 1000, 1000 (frozen), 1000, 750.
 
 What remains classical, and what the lock changes:
 
@@ -292,22 +320,37 @@ What remains classical, and what the lock changes:
 - After the lock, that key cannot sign anything. The walkthrough sends a classic payment from the issuer, and the network rejects it with `txBadAuth`. All four admin calls above ran after the lock and succeeded. On testnet, the contract admin does not need the issuer account's signature.
 - The lock cannot be undone. Nobody can change the issuer account's flags again, and if the admin account loses its keys, nobody can mint or freeze any more.
 
+This is a testnet demonstration, and the walkthrough throws all its keys away afterwards. Do not copy it to mainnet as is. There, test the admin path on the real accounts first, and keep a way to recover the admin account (see [Limits](#limits)) before locking an issuer.
+
 ## Costs
 
-[`docs/costs.md`](docs/costs.md) holds the table that `pnpm costs` measured on testnet, with the date and commit. `pnpm demo` prints the same table without writing the file. Each row is a 1 XLM transfer out of a smart account; "steady" is the second identical transfer:
+[`docs/costs.md`](docs/costs.md) holds the tables that `pnpm costs` measured on testnet, with the date and the commit; [`docs/costs.json`](docs/costs.json) holds the same rows for the web page. `pnpm demo` prints the same tables without writing the files. Each row is a 1 XLM transfer out of a smart account; "steady" is the second identical transfer:
 
 ```text
 Signing mode                Sig data (B)  Fee, steady (stroops)  Tx size (B)  Instructions  Fee, first use  Rent, first use
 --------------------------  ------------  ---------------------  -----------  ------------  --------------  ---------------
-ed25519                               64                 11,146         1440     2,527,353         523,775          513,961
-ML-DSA-44                           3732                 19,491         5112     3,664,946          19,491            1,333
-ML-DSA-65                           5261                 23,159         6644     4,759,730         543,346          521,519
-ML-DSA-87                           7219                 27,950         8600     6,523,095         548,137          521,519
-hybrid ed25519 + ML-DSA-65          5325                 24,316         6992     6,088,515         548,281          525,297
+ed25519                               64                 11,147         1440     2,527,353         532,747          522,933
+ML-DSA-44                           3732                 19,492         5112     3,664,946          19,492            1,334
+ML-DSA-65                           5261                 23,160         6644     4,759,730         552,450          530,623
+ML-DSA-87                           7219                 27,951         8600     6,523,095         557,241          530,623
+hybrid ed25519 + ML-DSA-65          5325                 24,317         6992     6,087,902         557,451          534,467
 ```
 
-- An ML-DSA-65 authorization costs about 12,000 stroops more than an Ed25519 one, steady state. ML-DSA-87 costs about 17,000 more. Most of the difference follows the transaction size, because the public key and the signature travel with every authorization.
-- The first authorization under a rule pays about 0.05 XLM of rent, whatever the key type. OpenZeppelin's account extends the time to live of a rule's and its signers' storage entries to 30 days whenever it reads them during authorization (`get_persistent_entry`). New entries start with less, so the first read pays the extension. ML-DSA-44 shows no first-use rent here because its rule had already been read when that key signed the transaction that added the ML-DSA-87 rule.
+`pnpm costs` also splits each fee into its parts. It recomputes the non-refundable resource fee from testnet's fee settings and each transaction's declared resources, and checks that the parts add up to what the network charged; in the run above they did, for all ten transfers. Rent comes from the transaction metadata. Steady state, in stroops:
+
+```text
+Signing mode                Tx size    CPU  Ledger entries  Ledger bytes  Events   Rent  Inclusion   Total
+--------------------------  -------  -----  --------------  ------------  ------  -----  ---------  ------
+ed25519                       3,734    759           4,531           220     469  1,334        100  11,147
+ML-DSA-44                    11,738  1,100           4,531           220     469  1,334        100  19,492
+ML-DSA-65                    15,078  1,428           4,531           220     469  1,334        100  23,160
+ML-DSA-87                    19,340  1,957           4,531           220     469  1,334        100  27,951
+hybrid ed25519 + ML-DSA-65   15,836  1,827           4,531           220     469  1,334        100  24,317
+```
+
+- Steady state, an ML-DSA-65 transfer costs 12,013 stroops more than an Ed25519 one. Of that, 11,344 is the fee for the larger transaction (historical and bandwidth fees, which follow the envelope size: 6,644 against 1,440 bytes) and 669 is CPU. The declared instructions nearly double (4,759,730 against 2,527,353), but CPU is a small part of the fee. ML-DSA-87 costs 16,804 more: 15,606 for size and 1,198 for CPU.
+- Every steady-state transfer pays 1,334 stroops of rent. Its metadata shows one TTL change: a new temporary nonce entry, which the network writes for each address authorization against replay, live for 720 ledgers (testnet's minimum for temporary entries).
+- The first authorization under a rule pays about 0.053 XLM of rent. Its metadata shows the nonce entry and two of the account's persistent entries, `ContextRuleData` for the rule and `SignerData` for a signer in it, extended to 518,400 ledgers (30 days). That is consistent with `get_persistent_entry` in OpenZeppelin stellar-accounts v0.8.0 (`packages/accounts/src/smart_account/storage.rs`), which extends an entry it reads to 30 days when less than 29 days remain. The metadata gives the rent total, not the rent per entry. ML-DSA-44's first transfer shows only the nonce: its rule's entries had already been extended when that key signed the transaction that added the ML-DSA-87 rule.
 
 ## Build and test
 
@@ -358,7 +401,8 @@ Either way the account's authorization fails.
 ## Limits
 
 - **The outer transaction is not post-quantum.** The transaction envelope, its source account and the fee payer are still signed with Ed25519. Bellwether protects what the smart account authorizes. It does not protect the classic account that submits the transaction.
-- **Rotation is two transactions.** Adding the ML-DSA rule and removing the Ed25519 rule are separate calls. Between them, either key can authorize on its own. The account code also allows removing the last rule, which would lock the account.
+- **Rotation is two transactions.** Adding the ML-DSA rule and removing the Ed25519 rule are separate calls. Between them, either key can authorize on its own.
+- **Losing a key can lock the account.** An account left with only a hybrid rule, like account B, cannot authorize anything if either of its two keys is lost. An account left with one ML-DSA rule, like account A, is locked if that key is lost. The upstream account code also allows removing the last rule, which locks the account. Keep a recovery rule, or at least test the new key on a real transaction, before retiring a key.
 - **Issuer accounts stay classical unless locked.** Handing the Stellar Asset Contract admin to a smart account does not stop the issuer key from acting on the classic side of the asset. Locking the issuer account (master weight 0, no signers) stops that. It cannot be undone; see [Issuer scenario](#issuer-scenario).
 - **Unaudited.** The verifier has not been audited. Use it on testnet only.
 - **The digest does not name the verifier or the key.** The account's auth digest binds the account address, the Soroban authorization payload and the context rule ids. It does not bind the verifier address or the key data. A signature could therefore also be checked through another deployment of this verifier. Replaying it there would still need the same account, the same Soroban payload (including its nonce and expiry) and the same rule ids. That account must also have registered the same key hash under that other deployment.
