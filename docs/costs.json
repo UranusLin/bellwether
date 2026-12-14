@@ -1,0 +1,128 @@
+{
+  "network": "Test SDF Network ; September 2015",
+  "date": "2026-12-14",
+  "commit": "c3a798f897147bae44c71da05f2b23b613b6f76a",
+  "dirty": false,
+  "rows": [
+    {
+      "mode": "ed25519",
+      "sigDataBytes": 64,
+      "steady": {
+        "hash": "9b1e9908e4e99431068bd49ff8aea9cf2f4e2850fd8f3e8fe41b0fbea3d5a484",
+        "feeCharged": 11147,
+        "txBytes": 1440,
+        "instructions": 2527353,
+        "parts": {
+          "txSize": 3734,
+          "cpu": 759,
+          "ledgerEntries": 4531,
+          "ledgerBytes": 220,
+          "events": 469,
+          "rent": 1334,
+          "inclusion": 100
+        }
+      },
+      "first": {
+        "hash": "20b1f4674fac25e823f8de5748250bacf7db4b9bbcf767d4857045cb7cf61d7d",
+        "feeCharged": 532747,
+        "rent": 522933
+      }
+    },
+    {
+      "mode": "ML-DSA-44",
+      "sigDataBytes": 3732,
+      "steady": {
+        "hash": "1973b06285c1b09757e74c798033aa39b7b3b2a31dd4844a75f1544d5b6c99d3",
+        "feeCharged": 19492,
+        "txBytes": 5112,
+        "instructions": 3664946,
+        "parts": {
+          "txSize": 11738,
+          "cpu": 1100,
+          "ledgerEntries": 4531,
+          "ledgerBytes": 220,
+          "events": 469,
+          "rent": 1334,
+          "inclusion": 100
+        }
+      },
+      "first": {
+        "hash": "102a69c83c11d3e44559048daaae412afe05d45bf370416b616fb6916d18fbae",
+        "feeCharged": 19492,
+        "rent": 1334
+      }
+    },
+    {
+      "mode": "ML-DSA-65",
+      "sigDataBytes": 5261,
+      "steady": {
+        "hash": "1d6d4d1edff87b81b5b1064a291654cef8d5296ca6f4bd9377c993256a381728",
+        "feeCharged": 23160,
+        "txBytes": 6644,
+        "instructions": 4759730,
+        "parts": {
+          "txSize": 15078,
+          "cpu": 1428,
+          "ledgerEntries": 4531,
+          "ledgerBytes": 220,
+          "events": 469,
+          "rent": 1334,
+          "inclusion": 100
+        }
+      },
+      "first": {
+        "hash": "3a5b6ad26c4d2de11a478f52f68d304633a5df302b0a80387026ca3126b06bde",
+        "feeCharged": 552450,
+        "rent": 530623
+      }
+    },
+    {
+      "mode": "ML-DSA-87",
+      "sigDataBytes": 7219,
+      "steady": {
+        "hash": "6f82e9bac03d6beaa1e68dec57e60691dcaaed8be53b6df94501c477078f1ab2",
+        "feeCharged": 27951,
+        "txBytes": 8600,
+        "instructions": 6523095,
+        "parts": {
+          "txSize": 19340,
+          "cpu": 1957,
+          "ledgerEntries": 4531,
+          "ledgerBytes": 220,
+          "events": 469,
+          "rent": 1334,
+          "inclusion": 100
+        }
+      },
+      "first": {
+        "hash": "83de54e84a3feb7b5ed164a6529a914d2043cc4ffc153342d9302e3c3e73c79f",
+        "feeCharged": 557241,
+        "rent": 530623
+      }
+    },
+    {
+      "mode": "hybrid ed25519 + ML-DSA-65",
+      "sigDataBytes": 5325,
+      "steady": {
+        "hash": "f2a80387b7e616c1270e652bca3b5a74952f4dd343a1b861ad776a441e1f6874",
+        "feeCharged": 24317,
+        "txBytes": 6992,
+        "instructions": 6087902,
+        "parts": {
+          "txSize": 15836,
+          "cpu": 1827,
+          "ledgerEntries": 4531,
+          "ledgerBytes": 220,
+          "events": 469,
+          "rent": 1334,
+          "inclusion": 100
+        }
+      },
+      "first": {
+        "hash": "c075a3ba1ddccaa958c2faacc983d1da265bbd73aa39840c8546cf8aee4e1c42",
+        "feeCharged": 557451,
+        "rent": 534467
+      }
+    }
+  ]
+}
