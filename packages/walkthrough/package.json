@@ -1,0 +1,22 @@
+{
+  "name": "@bellwether/walkthrough",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "tsx src/main.ts",
+    "test": "vitest run",
+    "test:testnet": "vitest run --config vitest.testnet.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@bellwether/signer": "workspace:^",
+    "@stellar/stellar-sdk": "17.4.0"
+  }
+}

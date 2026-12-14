@@ -1,0 +1,11 @@
+packages:
+  - packages/*
+
+# esbuild (used by tsx) has a postinstall script that only checks its
+# platform binary, which pnpm installs anyway as an optional dependency.
+# Do not run it. `allowBuilds` is read by pnpm 11 and later,
+# `ignoredBuiltDependencies` by pnpm 10.
+allowBuilds:
+  esbuild: false
+ignoredBuiltDependencies:
+  - esbuild
