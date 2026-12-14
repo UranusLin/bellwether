@@ -40,7 +40,9 @@ function verifierWasm(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), verifierWasm()],
-  build: { target: 'es2022', sourcemap: false },
+  // The Stellar SDK and ML-DSA code (about 616 kB, 133 kB gzipped) load in
+  // their own chunk after first paint; raise the warning limit above it.
+  build: { target: 'es2022', sourcemap: false, chunkSizeWarningLimit: 700 },
   preview: { port: 4173, strictPort: true },
   test: { include: ['src/**/*.test.ts'] },
 });
