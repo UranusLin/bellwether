@@ -74,7 +74,7 @@ try {
       String(sigData.length),
       outcome.hash,
       formatStroops(outcome.feeCharged),
-      formatStroops(BigInt(outcome.resources.instructions)),
+      outcome.resources ? formatStroops(BigInt(outcome.resources.instructions)) : "-",
       String(outcome.envelopeBytes),
     ]);
   }

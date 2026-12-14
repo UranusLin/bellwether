@@ -8,7 +8,8 @@
     "test": "vitest run",
     "test:testnet": "vitest run --config vitest.testnet.config.ts",
     "typecheck": "tsc --noEmit",
-    "verify-sets": "tsx src/verify-sets.ts"
+    "verify-sets": "tsx src/verify-sets.ts",
+    "costs": "tsx src/main.ts --write-costs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

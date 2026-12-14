@@ -11,6 +11,7 @@
     "test": "pnpm -r test",
     "test:testnet": "pnpm --filter @bellwether/walkthrough test:testnet",
     "typecheck": "pnpm -r typecheck",
-    "verify-sets": "pnpm --filter @bellwether/walkthrough verify-sets"
+    "verify-sets": "pnpm --filter @bellwether/walkthrough verify-sets",
+    "costs": "pnpm --filter @bellwether/walkthrough costs"
   }
 }

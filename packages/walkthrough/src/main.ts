@@ -1,29 +1,47 @@
 /**
  * `pnpm demo`: runs the walkthrough against Stellar testnet and prints a
  * summary. Exits with status 1 on any failure.
+ *
+ *   --quick        steps 1 to 3 only
+ *   --write-costs  also write docs/costs.md (used by `pnpm costs`)
  */
 import { runWalkthrough } from './flow.js';
+import { writeCostsMarkdown } from './costs-md.js';
 import { summaryTable } from './report.js';
 import { VerifierBuildError } from './verifier-wasm.js';
 
+const args = new Set(process.argv.slice(2));
+const quick = args.has('--quick');
+const writeCosts = args.has('--write-costs');
+if (quick && writeCosts) {
+  console.error('--write-costs needs the full run; drop --quick');
+  process.exit(2);
+}
+
 const started = Date.now();
-console.log('Bellwether walkthrough on Stellar testnet (no keys or settings are read; every run starts fresh)');
+console.log(`Bellwether walkthrough on Stellar testnet${quick ? ', steps 1 to 3 (--quick)' : ''}`);
+console.log('No keys or settings are read; every run starts from new accounts.');
 console.log('');
 
 try {
-  const result = await runWalkthrough((line) => console.log(line));
+  const result = await runWalkthrough((line) => console.log(line), { quick });
   const seconds = ((Date.now() - started) / 1000).toFixed(0);
   console.log('');
   console.log('Summary');
-  console.log(`  account   ${result.account}`);
-  console.log(`  verifier  ${result.verifier}`);
-  console.log(`  rules     ${result.classicalRuleId} = ed25519 key (OpenZeppelin verifier), ${result.mlDsaRuleId} = ML-DSA-65 key (Bellwether verifier)`);
-  console.log(`  refused   ${result.negativeChecks.length} invalid authorizations, each in simulation`);
+  console.log(`  verifier    ${result.verifier}`);
+  console.log(`  account A   ${result.a.account}${quick ? '' : ' (ML-DSA-65 key only, after step 5)'}`);
+  if (result.b) console.log(`  account B   ${result.b.account} (hybrid rule only)`);
+  if (result.asset) console.log(`  asset       ${result.asset.code} issued by ${result.asset.issuer} (locked), contract ${result.asset.sac}`);
+  console.log(`  refused     ${result.negativeChecks.length} invalid authorizations`);
   console.log('');
   console.log(summaryTable(result.rows));
   console.log('');
   console.log('Fees are what the network charged, in stroops (1 XLM = 10,000,000 stroops).');
   console.log('Instructions are the budget declared from the enforcing simulation, not a measurement.');
+  if (writeCosts && result.costs) {
+    const path = writeCostsMarkdown(result.costs);
+    console.log(`Wrote ${path}.`);
+  }
   console.log(`Done in ${seconds} s.`);
 } catch (e) {
   console.log('');

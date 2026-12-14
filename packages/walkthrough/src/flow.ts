@@ -1,329 +1,170 @@
 /**
- * The walkthrough: on testnet, create a standard OpenZeppelin smart account
- * controlled by an ed25519 key, add an ML-DSA-65 key to it in one
- * transaction, and pay out of it with the ML-DSA key alone.
+ * The walkthrough on Stellar testnet.
  *
- * Every run starts from nothing: new keys, a new fee payer from Friendbot, a
- * new verifier instance and a new account. Nothing is read from or written to
- * disk except the verifier Wasm that `stellar contract build` produces.
+ * Steps 1–3 (account A): create a standard OpenZeppelin smart account with
+ * an ed25519 key, add an ML-DSA-65 key in one transaction, pay with the
+ * ML-DSA key alone. Step 4 (account B): move to a hybrid rule that needs both
+ * keys. Step 5 (account A): retire the ed25519 key. Step 6: account A
+ * administers a new asset. Step 7: costs by signing mode.
+ *
+ * Every run starts from nothing: new keys, new accounts funded by Friendbot,
+ * a new verifier instance. Accounts A, B and C and the issuer set-up use
+ * separate fee payers and run in parallel; output is printed in step order.
  */
+import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-sdk';
+import { toHex, type Network } from '@bellwether/signer';
 import {
-  Address,
-  Asset,
-  Keypair,
-  Operation,
-  hash,
-  nativeToScVal,
-  rpc,
-  scValToNative,
-  xdr,
-} from '@stellar/stellar-sdk';
-import {
-  SimulationError,
-  addContextRuleArgs,
-  authDigest,
-  authDigestPreimage,
-  bytesEqual,
-  fromHex,
-  defaultContextType,
-  ed25519Signer,
-  generateMlDsaKey,
-  invoke,
-  mlDsaSigner,
-  prepareInvocation,
-  signersToScVal,
-  simulateRead,
-  toHex,
-  type AccountSigner,
-  type Network,
-  type TransactionOutcome,
-} from '@bellwether/signer';
-import {
-  EXPLORER_TX,
-  FUNDING_STROOPS,
   NETWORK_PASSPHRASE,
   OZ_ACCOUNT_WASM_HASH,
   OZ_ED25519_VERIFIER,
   OZ_ED25519_VERIFIER_WASM_HASH,
-  PAYMENT_STROOPS,
   RPC_URL,
 } from './config.js';
-import { formatStroops, type Row } from './report.js';
+import { costRows, costTable, COST_NOTES, scratchAccountC, type CostRow } from './costs.js';
+import { prepareIssuer, type IssuedAsset } from './issuer.js';
+import { Lane, randomSalt, type NegativeCheck } from './lane.js';
+import { OrderedLog, type Print } from './log.js';
+import type { Row } from './report.js';
+import { storyA, fromHex, type StoryA } from './story-a.js';
+import { storyB, type StoryB } from './story-b.js';
 import { buildVerifierWasm } from './verifier-wasm.js';
 
-export type Print = (line: string) => void;
-
-export interface NegativeCheck {
-  readonly name: string;
-  readonly expected: string;
-  /** The host error found in the simulation's error text. */
-  readonly observed: string;
-}
+export type { Print } from './log.js';
+export type { NegativeCheck } from './lane.js';
 
 export interface WalkthroughResult {
-  readonly feePayer: string;
-  readonly recipient: string;
   readonly verifier: string;
   readonly verifierWasmHash: string;
-  readonly account: string;
-  readonly classicalRuleId: number;
-  readonly mlDsaRuleId: number;
+  readonly a: StoryA;
+  readonly b?: StoryB;
+  readonly asset?: IssuedAsset;
+  readonly costs?: readonly CostRow[];
   readonly rows: readonly Row[];
   readonly negativeChecks: readonly NegativeCheck[];
-  readonly accountBalanceBefore: bigint;
-  readonly accountBalanceAfter: bigint;
-  readonly recipientReceived: bigint;
 }
 
-/** Error codes from OpenZeppelin stellar-accounts v0.8.0 `SmartAccountError`. */
-const CONTEXT_RULE_NOT_FOUND = 'Error(Contract, #3000)';
-const UNVALIDATED_CONTEXT = 'Error(Contract, #3002)';
-/** What the host raises for a well-formed but invalid ML-DSA signature. */
-const ML_DSA_INVALID = 'Error(Crypto, InvalidInput)';
-
-export async function runWalkthrough(print: Print): Promise<WalkthroughResult> {
+export async function runWalkthrough(print: Print, opts: { quick?: boolean } = {}): Promise<WalkthroughResult> {
   const network: Network = { server: new rpc.Server(RPC_URL), networkPassphrase: NETWORK_PASSPHRASE };
   const { server } = network;
-  const rows: Row[] = [];
-  const negativeChecks: NegativeCheck[] = [];
+  const full = !opts.quick;
   const sac = Asset.native().contractId(NETWORK_PASSPHRASE);
+  const log = new OrderedLog(print);
 
-  const record = (step: string, outcome: TransactionOutcome) => {
-    rows.push({ step, hash: outcome.hash, feeCharged: outcome.feeCharged, instructions: outcome.resources.instructions });
-    const rent = outcome.rentFeeCharged ? `, of which rent ${formatStroops(outcome.rentFeeCharged)}` : '';
-    print(`  ok    tx ${outcome.hash}`);
-    print(`        ${EXPLORER_TX}${outcome.hash}`);
-    print(`        fee ${formatStroops(outcome.feeCharged)} stroops${rent}; ${outcome.envelopeBytes} bytes`);
-  };
+  const setup = log.section('Setup');
+  const s1 = log.section('Step 1. Account A: a standard OpenZeppelin smart account controlled by an ed25519 key');
+  const s2 = log.section('Step 2. Account A: add an ML-DSA-65 key in one transaction, signed by the ed25519 key');
+  const s3 = log.section('Step 3. Account A: pay with the ML-DSA key alone');
+  const s4 = full ? log.section('Step 4. Hybrid mode, on a second account B: one rule that needs both keys') : undefined;
+  const s5 = full ? log.section('Step 5. Account A: retire the ed25519 key, so only the ML-DSA key remains') : undefined;
+  const s6 = full ? log.section('Step 6. Issuer: account A becomes the admin of a new asset, authorized by ML-DSA') : undefined;
+  const s7 = full ? log.section('Step 7. Costs measured in this run') : undefined;
 
-  const expectRefused = async (name: string, expected: string, attempt: () => Promise<unknown>) => {
-    try {
-      await attempt();
-    } catch (e) {
-      if (e instanceof SimulationError && e.includes(expected)) {
-        negativeChecks.push({ name, expected, observed: expected });
-        print(`  ok    refused as expected: ${name}`);
-        print(`        simulation failed with ${expected}; nothing was sent`);
-        return;
-      }
-      throw new Error(`negative check "${name}" failed with an unexpected error (expected ${expected}): ${String(e)}`);
+  const lanes: Lane[] = [];
+  try {
+    // -------------------------------------------------------------- setup
+    const wasm = buildVerifierWasm((line) => setup.print(line));
+    const verifierWasmHash = toHex(hash(wasm));
+    setup.print(`  verifier Wasm      ${verifierWasmHash} (${wasm.length} bytes, stellar contract build)`);
+
+    const keys = {
+      payerA: Keypair.random(),
+      recipient: Keypair.random(),
+      payerB: Keypair.random(),
+      payerC: Keypair.random(),
+      issuer: Keypair.random(),
+      holder: Keypair.random(),
+    };
+    const toFund = full ? Object.values(keys) : [keys.payerA, keys.recipient];
+    await Promise.all(toFund.map((k) => server.fundAddress(k.publicKey())));
+    setup.print(`  funded ${toFund.length} new testnet accounts through Friendbot (fee payers, recipient${full ? ', issuer, holder' : ''})`);
+
+    await requireWasm(server, OZ_ACCOUNT_WASM_HASH, 'OpenZeppelin v0.8.0 account');
+    setup.print(`  account Wasm       ${OZ_ACCOUNT_WASM_HASH} (OpenZeppelin v0.8.0, already on testnet)`);
+    const edHash = toHex(hash(await server.getContractWasmByContractId(OZ_ED25519_VERIFIER)));
+    if (edHash !== OZ_ED25519_VERIFIER_WASM_HASH) throw new Error(`${OZ_ED25519_VERIFIER} runs Wasm ${edHash}, not OpenZeppelin's ed25519 verifier`);
+    setup.print(`  ed25519 verifier   ${OZ_ED25519_VERIFIER} (OpenZeppelin, existing instance, Wasm ${edHash.slice(0, 8)}…)`);
+
+    const laneA = new Lane(network, keys.payerA, setup);
+    lanes.push(laneA);
+    if (!(await wasmExists(server, verifierWasmHash))) {
+      await laneA.send('Upload the verifier Wasm', Operation.uploadContractWasm({ wasm }));
     }
-    throw new Error(`negative check "${name}" was accepted, but it must be refused`);
-  };
+    const deployed = await laneA.send(
+      'Deploy a new Bellwether verifier instance',
+      Operation.createCustomContract({ address: Address.fromString(keys.payerA.publicKey()), wasmHash: hash(wasm), salt: randomSalt() }),
+    );
+    const verifier = Address.fromScVal(deployed.returnValue!).toString();
+    setup.print(`        ML-DSA verifier = ${verifier}`);
+    setup.finish();
 
-  // ---------------------------------------------------------------- setup
-  print('Setup');
-  const wasm = buildVerifierWasm();
-  const verifierWasmHash = toHex(hash(wasm));
-  print(`  verifier Wasm        ${verifierWasmHash} (${wasm.length} bytes, stellar contract build)`);
+    // -------------------------------------------------------------- lanes
+    let accountA!: (a: string) => void;
+    let accountAFailed!: (e: unknown) => void;
+    const accountAAddress = new Promise<string>((resolve, reject) => {
+      accountA = resolve;
+      accountAFailed = reject;
+    });
+    accountAAddress.catch(() => {});
 
-  const feePayer = Keypair.random();
-  const recipient = Keypair.random();
-  await Promise.all([server.fundAddress(feePayer.publicKey()), server.fundAddress(recipient.publicKey())]);
-  print(`  fee payer            ${feePayer.publicKey()} (new, funded by Friendbot)`);
-  print(`  payment recipient    ${recipient.publicKey()} (new, funded by Friendbot)`);
+    let issuerTask: Promise<IssuedAsset> | undefined;
+    const laneI = new Lane(network, keys.issuer, s6 ?? setup);
+    if (full) {
+      lanes.push(laneI);
+      issuerTask = prepareIssuer(laneI, keys.holder, accountAAddress);
+      issuerTask.catch(() => {});
+    }
 
-  await requireWasm(server, OZ_ACCOUNT_WASM_HASH, 'OpenZeppelin v0.8.0 account');
-  print(`  account Wasm         ${OZ_ACCOUNT_WASM_HASH} (OpenZeppelin stellar-accounts v0.8.0, on testnet)`);
-  const edVerifierHash = toHex(hash(await server.getContractWasmByContractId(OZ_ED25519_VERIFIER)));
-  if (edVerifierHash !== OZ_ED25519_VERIFIER_WASM_HASH) {
-    throw new Error(`${OZ_ED25519_VERIFIER} runs Wasm ${edVerifierHash}, not OpenZeppelin's ed25519 verifier`);
+    const taskA = storyA(laneA, { s1, s2, s3, s5, s6 }, {
+      verifier,
+      sac,
+      recipient: keys.recipient.publicKey(),
+      onAccount: accountA,
+      issuer: issuerTask === undefined ? undefined : () => issuerTask!,
+    }).catch((e: unknown) => {
+      accountAFailed(e);
+      throw e;
+    });
+
+    let taskB: Promise<StoryB> | undefined;
+    let taskC: ReturnType<typeof scratchAccountC> | undefined;
+    if (full) {
+      const laneB = new Lane(network, keys.payerB, s4!);
+      const laneC = new Lane(network, keys.payerC, s7!);
+      lanes.push(laneB, laneC);
+      taskB = storyB(laneB, s4!, { verifier, sac });
+      taskC = scratchAccountC(laneC, s7!, { verifier, sac });
+    }
+
+    const settled = await Promise.allSettled([taskA, taskB, taskC, issuerTask]);
+    const failure = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failure !== undefined) throw failure.reason;
+
+    const a = await taskA;
+    let costs: CostRow[] | undefined;
+    if (full) {
+      const b = (await taskB)!;
+      const c = (await taskC)!;
+      costs = costRows({ ed25519: b.ed25519Payments, m44: c.m44, m65: a.mlDsaPayments, m87: c.m87, hybrid: b.hybridPayments });
+      s7!.print('');
+      for (const line of costTable(costs).split('\n')) s7!.print(`  ${line}`);
+      s7!.print('');
+      for (const line of COST_NOTES) s7!.print(`  ${line}`);
+      s7!.finish();
+    }
+
+    return {
+      verifier,
+      verifierWasmHash,
+      a,
+      b: taskB === undefined ? undefined : await taskB,
+      asset: issuerTask === undefined ? undefined : await issuerTask,
+      costs,
+      rows: log.rows,
+      negativeChecks: lanes.flatMap((l) => l.negativeChecks),
+    };
+  } finally {
+    log.drain();
   }
-  print(`  ed25519 verifier     ${OZ_ED25519_VERIFIER} (OpenZeppelin, existing instance, Wasm ${edVerifierHash.slice(0, 8)}…)`);
-
-  if (!(await wasmExists(server, verifierWasmHash))) {
-    print('  verifier Wasm is not on testnet yet; uploading it');
-    record('Setup: upload verifier Wasm', await invoke({ network, source: feePayer, operation: Operation.uploadContractWasm({ wasm }) }));
-  }
-  const deployVerifier = await invoke({
-    network,
-    source: feePayer,
-    operation: Operation.createCustomContract({
-      address: Address.fromString(feePayer.publicKey()),
-      wasmHash: hash(wasm),
-      salt: randomSalt(),
-    }),
-  });
-  const verifier = addressOf(deployVerifier.returnValue);
-  print(`  ML-DSA verifier      ${verifier} (new instance of the Bellwether verifier)`);
-  record('Setup: deploy ML-DSA verifier', deployVerifier);
-
-  const classicalKey = Keypair.random();
-  const classical = ed25519Signer(OZ_ED25519_VERIFIER, classicalKey);
-  const mlDsaKey = generateMlDsaKey(65);
-  const quantumSafe = mlDsaSigner(verifier, mlDsaKey);
-
-  // --------------------------------------------------------------- step 1
-  print('');
-  print('Step 1. Create a standard OpenZeppelin smart account controlled by an ed25519 key');
-  const createAccount = await invoke({
-    network,
-    source: feePayer,
-    operation: Operation.createCustomContract({
-      address: Address.fromString(feePayer.publicKey()),
-      wasmHash: fromHex(OZ_ACCOUNT_WASM_HASH),
-      salt: randomSalt(),
-      constructorArgs: [signersToScVal([classical.signer]), xdr.ScVal.scvMap([])],
-    }),
-  });
-  const account = addressOf(createAccount.returnValue);
-  print(`  account              ${account}`);
-  print(`  classical signer     External(OpenZeppelin ed25519 verifier, ${toHex(classicalKey.rawPublicKey())})`);
-  record('1. Create account (ed25519 signer)', createAccount);
-
-  const classicalRuleId = 0;
-  const rule0 = await readRule(network, feePayer.publicKey(), account, classicalRuleId);
-  assert(rule0.signers === 1 && rule0.policies === 0, `rule 0 should hold one signer and no policies, got ${JSON.stringify(rule0)}`);
-  print(`  check rule ${classicalRuleId} "${rule0.name}": ${rule0.signers} signer (ed25519), no policies, so that signer must sign`);
-
-  const samplePayload = crypto.getRandomValues(new Uint8Array(32));
-  const onChainDigest = await simulateRead(network, feePayer.publicKey(), account, 'auth_digest', [
-    authDigestPreimage(account, samplePayload, [classicalRuleId]),
-  ]);
-  assert(
-    bytesEqual(scValToNative(onChainDigest) as Uint8Array, authDigest(account, samplePayload, [classicalRuleId])),
-    'the local auth digest differs from the account’s auth_digest',
-  );
-  print('  check the local auth digest equals the account’s own auth_digest for a random payload');
-
-  const fund = await invoke({
-    network,
-    source: feePayer,
-    operation: sacTransfer(sac, feePayer.publicKey(), account, FUNDING_STROOPS),
-  });
-  print(`  funded the account with ${xlm(FUNDING_STROOPS)} test XLM from the fee payer`);
-  record('Setup: fund account', fund);
-
-  await expectRefused('an ML-DSA key that is not registered yet cannot pay', CONTEXT_RULE_NOT_FOUND, () =>
-    prepareInvocation({
-      network,
-      source: feePayer,
-      operation: sacTransfer(sac, account, recipient.publicKey(), PAYMENT_STROOPS),
-      authorizations: [{ account, contextRuleIds: classicalRuleId + 1, signers: [quantumSafe] }],
-    }),
-  );
-
-  // --------------------------------------------------------------- step 2
-  print('');
-  print('Step 2. Add an ML-DSA-65 key to the live account in one transaction, signed by the ed25519 key');
-  const addRule = await invoke({
-    network,
-    source: feePayer,
-    operation: Operation.invokeContractFunction({
-      contract: account,
-      function: 'add_context_rule',
-      args: addContextRuleArgs({ contextType: defaultContextType(), name: 'ml-dsa-65', signers: [quantumSafe.signer] }),
-    }),
-    authorizations: [{ account, contextRuleIds: classicalRuleId, signers: [classical] }],
-  });
-  const added = scValToNative(requireValue(addRule.returnValue)) as { id: number; name: string };
-  const mlDsaRuleId = Number(added.id);
-  print(`  new rule ${mlDsaRuleId} "${added.name}": Default context, one signer External(${verifier.slice(0, 8)}…, 65 ‖ sha256(pk)), no policies`);
-  record('2. Add ML-DSA-65 rule (ed25519 signs)', addRule);
-
-  const rule1 = await readRule(network, feePayer.publicKey(), account, mlDsaRuleId);
-  assert(rule1.signers === 1 && rule1.policies === 0, `rule ${mlDsaRuleId} should hold one signer, got ${JSON.stringify(rule1)}`);
-
-  await expectRefused(`the ML-DSA key cannot use the classical rule ${classicalRuleId}`, UNVALIDATED_CONTEXT, () =>
-    prepareInvocation({
-      network,
-      source: feePayer,
-      operation: sacTransfer(sac, account, recipient.publicKey(), PAYMENT_STROOPS),
-      authorizations: [{ account, contextRuleIds: classicalRuleId, signers: [quantumSafe] }],
-    }),
-  );
-
-  // --------------------------------------------------------------- step 3
-  print('');
-  print(`Step 3. Pay ${xlm(PAYMENT_STROOPS)} XLM out of the account with the ML-DSA key alone`);
-  const balance = (id: string) => sacBalance(network, feePayer.publicKey(), sac, id);
-  const accountBalanceBefore = await balance(account);
-  const recipientBefore = await balance(recipient.publicKey());
-
-  await expectRefused('a corrupted ML-DSA signature is rejected', ML_DSA_INVALID, () =>
-    prepareInvocation({
-      network,
-      source: feePayer,
-      operation: sacTransfer(sac, account, recipient.publicKey(), PAYMENT_STROOPS),
-      authorizations: [{ account, contextRuleIds: mlDsaRuleId, signers: [corrupting(quantumSafe)] }],
-    }),
-  );
-
-  const pay = await invoke({
-    network,
-    source: feePayer,
-    operation: sacTransfer(sac, account, recipient.publicKey(), PAYMENT_STROOPS),
-    authorizations: [{ account, contextRuleIds: mlDsaRuleId, signers: [quantumSafe] }],
-  });
-  record('3. Pay 1 XLM, ML-DSA key alone', pay);
-
-  const payAgain = await invoke({
-    network,
-    source: feePayer,
-    operation: sacTransfer(sac, account, recipient.publicKey(), PAYMENT_STROOPS),
-    authorizations: [{ account, contextRuleIds: mlDsaRuleId, signers: [quantumSafe] }],
-  });
-  print('  paid a second time, to show the cost once the account’s storage is warm');
-  record('3. Pay 1 XLM again (steady state)', payAgain);
-
-  const accountBalanceAfter = await balance(account);
-  const recipientReceived = (await balance(recipient.publicKey())) - recipientBefore;
-  assert(accountBalanceBefore - accountBalanceAfter === 2n * PAYMENT_STROOPS, 'the account balance did not drop by the two payments');
-  assert(recipientReceived === 2n * PAYMENT_STROOPS, 'the recipient did not receive the two payments');
-  print(
-    `  check account balance ${xlm(accountBalanceBefore)} → ${xlm(accountBalanceAfter)} XLM; recipient received ${xlm(recipientReceived)} XLM`,
-  );
-
-  return {
-    feePayer: feePayer.publicKey(),
-    recipient: recipient.publicKey(),
-    verifier,
-    verifierWasmHash,
-    account,
-    classicalRuleId,
-    mlDsaRuleId,
-    rows,
-    negativeChecks,
-    accountBalanceBefore,
-    accountBalanceAfter,
-    recipientReceived,
-  };
-}
-
-/**
- * A signer whose signature data has one byte flipped inside the ML-DSA
- * signature (1000 bytes from the end: past the public key for every
- * parameter set), so the public key still matches the stored hash and the
- * failure comes from the ML-DSA check itself.
- */
-function corrupting(signer: AccountSigner): AccountSigner {
-  return {
-    signer: signer.signer,
-    sign: async (digest) => {
-      const sig = Uint8Array.from(await signer.sign(digest));
-      sig[sig.length - 1000]! ^= 0x01;
-      return sig;
-    },
-  };
-}
-
-function sacTransfer(sac: string, from: string, to: string, stroops: bigint): xdr.Operation {
-  return Operation.invokeContractFunction({
-    contract: sac,
-    function: 'transfer',
-    args: [Address.fromString(from).toScVal(), Address.fromString(to).toScVal(), nativeToScVal(stroops, { type: 'i128' })],
-  });
-}
-
-async function sacBalance(network: Network, source: string, sac: string, id: string): Promise<bigint> {
-  const v = await simulateRead(network, source, sac, 'balance', [Address.fromString(id).toScVal()]);
-  return BigInt(scValToNative(v) as bigint);
-}
-
-async function readRule(network: Network, source: string, account: string, id: number) {
-  const v = await simulateRead(network, source, account, 'get_context_rule', [xdr.ScVal.scvU32(id)]);
-  const rule = scValToNative(v) as { name: string; signers: unknown[]; policies: unknown[] };
-  return { name: rule.name, signers: rule.signers.length, policies: rule.policies.length };
 }
 
 async function wasmExists(server: rpc.Server, wasmHashHex: string): Promise<boolean> {
@@ -342,27 +183,4 @@ async function requireWasm(server: rpc.Server, wasmHashHex: string, what: string
   if (!(await wasmExists(server, wasmHashHex))) {
     throw new Error(`the ${what} Wasm ${wasmHashHex} is not on testnet (was testnet reset?)`);
   }
-}
-
-function addressOf(v: xdr.ScVal | undefined): string {
-  return Address.fromScVal(requireValue(v)).toString();
-}
-
-function requireValue(v: xdr.ScVal | undefined): xdr.ScVal {
-  if (v === undefined) throw new Error('the transaction returned no value');
-  return v;
-}
-
-function randomSalt(): Uint8Array {
-  return crypto.getRandomValues(new Uint8Array(32));
-}
-
-function xlm(stroops: bigint): string {
-  const whole = stroops / 10_000_000n;
-  const frac = (stroops % 10_000_000n).toString().padStart(7, '0').replace(/0+$/, '');
-  return frac === '' ? whole.toString() : `${whole}.${frac}`;
-}
-
-function assert(condition: boolean, message: string): asserts condition {
-  if (!condition) throw new Error(`check failed: ${message}`);
 }

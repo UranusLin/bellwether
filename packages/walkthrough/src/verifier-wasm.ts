@@ -14,7 +14,7 @@ export class VerifierBuildError extends Error {
  * Wasm. Cargo rebuilds only when the source changed, so this takes about a
  * second once a build exists. No prebuilt Wasm is kept in the repository.
  */
-export function buildVerifierWasm(): Uint8Array {
+export function buildVerifierWasm(_print?: (line: string) => void): Uint8Array {
   const args = ['contract', 'build', '--package', 'bellwether-verifier', '--locked'];
   const result = spawnSync('stellar', args, { cwd: REPO_ROOT, encoding: 'utf8' });
   if (result.error !== undefined) {
