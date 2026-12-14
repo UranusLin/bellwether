@@ -15,8 +15,9 @@ export class VerifierBuildError extends Error {
 /**
  * Builds the verifier contract with `stellar contract build` and returns the
  * Wasm. The build's own output is shown as it runs. Cargo rebuilds only when
- * the source changed, so this takes about a second once a build exists. No
- * prebuilt Wasm is kept in the repository.
+ * the source changed, so this takes about a second once a build exists. The
+ * walkthrough always builds its own; the copy in apps/web/verifier/ is only
+ * for the web demo.
  */
 export function buildVerifierWasm(print: (line: string) => void = console.log): Uint8Array {
   const args = ['contract', 'build', '--package', 'bellwether-verifier', '--locked'];

@@ -16,8 +16,9 @@ What exists now:
   - Contract-level tests that use signatures from an independent Rust FIPS 204 implementation.
   - Property tests over 96 random cases each: flipping a byte anywhere in the signature data, or anywhere in the message, makes verification fail with the expected error.
 - `scripts/smoke-testnet.sh` and `pnpm verify-sets` call the verifier directly on testnet.
-- `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument with its signer map in host order, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs: it is typechecked without Node types, and `pnpm test` bundles it with esbuild for the browser platform, which fails on any Node built-in module. It has not been run in a browser yet. Unit tests run offline with `pnpm test`. On testnet, the signature argument has carried one Ed25519 signer, one ML-DSA signer of each parameter set, and an Ed25519 + ML-DSA-65 pair in one map (step 4). It can also encode `Delegated` signers, but the nested authorization entries those need are not built, and none has been used on chain.
+- `packages/signer` (`@bellwether/signer`, TypeScript, not published): ML-DSA key generation, import and export, key data and signature data in the verifier's formats, the account's auth digest, the account's signature argument with its signer map in host order, an Ed25519 signer for OpenZeppelin's Ed25519 verifier, and a helper that signs authorization entries and submits a transaction. Its source uses no Node APIs: it is typechecked without Node types, and `pnpm test` bundles it with esbuild for the browser platform, which fails on any Node built-in module. The web demo below runs it in the browser; its end-to-end test has passed in headless Chromium. Unit tests run offline with `pnpm test`. On testnet, the signature argument has carried one Ed25519 signer, one ML-DSA signer of each parameter set, and an Ed25519 + ML-DSA-65 pair in one map (step 4). It can also encode `Delegated` signers, but the nested authorization entries those need are not built, and none has been used on chain.
 - `pnpm demo`: the whole story below on testnet, with standard OpenZeppelin smart accounts. See [How to run](#how-to-run).
+- `apps/web`: a static web page that runs steps 1 to 5 of that story on testnet from the browser, with no wallet. See [Web demo](#web-demo).
 
 The story. Every step runs in `pnpm demo`:
 
@@ -33,7 +34,7 @@ Steps 4 and 5 use two accounts because they end in different places. A moves all
 
 Not built yet:
 
-- A web demo.
+- A hosted copy of the web demo. The link will be added here.
 - A CLI for generating keys and signing outside the walkthrough.
 - CI has been written (`.github/workflows/ci.yml` for Rust, `.github/workflows/ts.yml` for TypeScript) but has not yet run, because the repository has not been pushed.
 - A security audit.
@@ -43,7 +44,7 @@ Not built yet:
 Requirements:
 
 - Node.js 22 (22.12 or later), 24, or 26 and later, as `package.json` `engines` says, and pnpm. `@stellar/stellar-sdk` 17 needs Node 22.12, and Vitest 5 supports these release lines. The full `pnpm demo` was run with Node 26.13 and with Node 22.14; Node 24 has not been tried. `package.json` names pnpm 12.21.0, which Corepack or a recent pnpm switches to.
-- Rust and the Stellar CLI as listed under [Build and test](#build-and-test). The walkthrough builds the verifier Wasm with `stellar contract build`. No prebuilt Wasm is committed. Without the CLI the walkthrough stops and says what to install.
+- Rust and the Stellar CLI as listed under [Build and test](#build-and-test). The walkthrough builds the verifier Wasm with `stellar contract build`. The only prebuilt Wasm in the repository is the web demo's copy in `apps/web/verifier/` (see [Web demo](#web-demo)); the walkthrough does not use it. Without the CLI the walkthrough stops and says what to install.
 - Internet access to `https://soroban-testnet.stellar.org` and Friendbot.
 
 No keys, accounts, environment variables or configuration files are needed:
@@ -248,6 +249,33 @@ pnpm costs           # runs the full walkthrough and writes docs/costs.md
 ```
 
 The signer's unit tests include a check that reads `contracts/verifier/src/lib.rs`. It fails if the context string, tags or lengths there differ from the TypeScript constants. The auth-digest tests use values that the v0.8.0 account's own `auth_digest` returned on testnet.
+
+## Web demo
+
+`apps/web` is a static page (Vite, React, TypeScript) that lets anyone run the story on testnet in a browser, with nothing installed and no wallet:
+
+```sh
+pnpm install
+pnpm web:dev          # http://localhost:5173
+```
+
+`pnpm web:build` writes the static site to `apps/web/dist`, and `pnpm web:preview` serves that build. Neither needs Rust or the Stellar CLI.
+
+What the page does:
+
+- It makes every key in the page: a fee payer, which Friendbot funds, and ed25519 and ML-DSA-65 keys for two accounts. Keys stay in the page's memory and are never shown; a reload starts a new session.
+- Step 0 checks that OpenZeppelin's account code and ed25519 verifier (the ones the walkthrough uses) are on testnet, and says so if testnet was reset. It uploads the verifier code if testnet lacks it and deploys a new verifier instance for the session.
+- Steps 1 to 6 follow the walkthrough: create account A with an ed25519 key, add the ML-DSA-65 key, pay with it alone, two refusals in simulation, retire the ed25519 key, then hybrid mode on account B. Each step lists its transactions with explorer links, fees and sizes, and the session panel shows each account's rules as read back from the chain.
+- The issuer scenario and the cost table are not run by the page. It shows `docs/costs.md` as `pnpm costs` measured it, labelled with that file's date and commit.
+
+The verifier Wasm in the page is `apps/web/verifier/bellwether_verifier.wasm`, a copy of `stellar contract build --package bellwether-verifier --locked` (Stellar CLI 30.0.1, Rust 1.91.1). Its SHA-256 is recorded next to it in `bellwether_verifier.wasm.sha256`, and `pnpm web:build` fails if the two differ. The Rust CI job rebuilds the contract and fails if the build differs from the recorded hash. To rebuild and compare by hand:
+
+```sh
+pnpm --filter @bellwether/web verifier-wasm            # rebuild and compare
+pnpm --filter @bellwether/web verifier-wasm --update   # after a contract change: copy the build and record its hash
+```
+
+`pnpm web:e2e` builds the page, serves it, and runs a Playwright test in headless Chromium that presses "Run all" and waits for every step to pass on testnet. It also checks the refusals and confirms one transaction through the RPC. It saves full-page screenshots to `apps/web/screenshots/`, which is git-ignored. It downloads Chromium for Playwright the first time. It is not part of `pnpm test` and does not run in CI. A run on 2026-12-15 took 94 seconds for 12 transactions. The page has been tested in Chromium only; Safari and Firefox have not been tried yet.
 
 ## Issuer scenario
 
