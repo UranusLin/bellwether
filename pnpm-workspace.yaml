@@ -1,5 +1,6 @@
 packages:
   - packages/*
+  - apps/*
 
 # esbuild (used by tsx) has a postinstall script that only checks its
 # platform binary, which pnpm installs anyway as an optional dependency.
