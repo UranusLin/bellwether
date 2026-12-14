@@ -1,6 +1,6 @@
 // Runs the walkthrough on Stellar testnet and checks its outcomes.
 // Not part of `pnpm test`; run it with `pnpm test:testnet`.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { hash, rpc } from '@stellar/stellar-sdk';
 import { toHex } from '@bellwether/signer';
 import { OZ_ACCOUNT_WASM_HASH, PAYMENT_STROOPS, RPC_URL } from '../src/config.js';
@@ -10,8 +10,12 @@ describe('walkthrough on testnet', () => {
   let result: WalkthroughResult;
   const lines: string[] = [];
 
-  it('runs steps 1 to 3', async () => {
+  beforeAll(async () => {
     result = await runWalkthrough((line) => lines.push(line));
+  });
+
+  it('runs steps 1 to 3', () => {
+    expect(result.rows.length).toBeGreaterThanOrEqual(6);
   });
 
   it('deploys the account from the unmodified OpenZeppelin v0.8.0 Wasm', async () => {
