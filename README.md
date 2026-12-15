@@ -290,7 +290,7 @@ pnpm web:dev          # http://localhost:5173
 
 `pnpm web:build` writes the static site to `apps/web/dist`, and `pnpm web:preview` serves that build. Neither needs Rust or the Stellar CLI.
 
-Hosted copy: <https://bellwether-pq.vercel.app> serves the output of `pnpm web:build`, run locally from commit `016ec2c` and uploaded to Vercel as static files. It is not built or deployed from GitHub, so a later commit, including the redesigned page described below, does not change it until someone uploads a new build. On 2026-12-15 every file it serves was byte-identical to a local `pnpm web:build` of that commit. The same day, the three Playwright tests of that commit passed against it in headless Chromium (`E2E_BASE_URL=https://bellwether-pq.vercel.app pnpm --filter @bellwether/web e2e`, which starts no local server); the full run took 86 seconds for its 12 transactions, and loading the page logged no console messages, page errors or failed requests.
+Hosted copy: <https://bellwether-pq.vercel.app> serves the output of `pnpm web:build`, run locally from commit `1b429ea` (the redesigned page described below) and uploaded to Vercel as static files. It is not built or deployed from GitHub, so a later commit does not change it until someone uploads a new build. On 2026-12-15, after that upload, the page's entry script had the same file name (a content hash) as the local build's, and the eight Playwright tests passed against it in headless Chromium (`E2E_BASE_URL=https://bellwether-pq.vercel.app pnpm --filter @bellwether/web e2e`, which starts no local server); the full run sent its 12 transactions with no Content-Security-Policy violation.
 
 What the page does:
 
