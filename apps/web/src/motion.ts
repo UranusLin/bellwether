@@ -25,10 +25,26 @@ function load(): Promise<Anime | undefined> {
   return lib.catch(() => undefined);
 }
 
-/** Counts a number up from zero in place. The element's text must already be the final value. */
-export function countUp(el: HTMLElement | null, value: number, format: (n: number) => string, delay = 0): void {
-  if (el === null || !(value > 0)) return;
-  void load().then((m) => m?.countUp(el, value, format, delay));
+/**
+ * Counts a number up from zero in place. Returns a function that cancels the
+ * count, including one whose anime.js has not loaded yet, so an older count
+ * can never write over a newer value. The element's text is set to the final
+ * value first, and the count always ends on it.
+ */
+export function countUp(el: HTMLElement | null, value: number, format: (n: number) => string, delay = 0): () => void {
+  if (el === null) return () => {};
+  const text = el.firstChild;
+  if (text instanceof Text) text.nodeValue = format(value);
+  if (!(value > 0)) return () => {};
+  let cancelled = false;
+  let cancel: (() => void) | undefined;
+  void load().then((m) => {
+    if (!cancelled) cancel = m?.countUp(el, value, format, delay);
+  });
+  return () => {
+    cancelled = true;
+    cancel?.();
+  };
 }
 
 /** Draws the strokes of an SVG mark, in order. */

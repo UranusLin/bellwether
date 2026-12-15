@@ -4,24 +4,46 @@ import { createDrawable } from 'animejs/svg';
 
 const EASE = 'outQuart';
 
-export function countUp(el: HTMLElement, value: number, format: (n: number) => string, delay: number): void {
+/**
+ * Counts up to `value`. Returns a cancel function, which stops the count
+ * without writing (the caller writes the current value). Ends on the final
+ * text in every case: on completion, and at once if the tab is or becomes
+ * hidden, where animation frames stop.
+ */
+export function countUp(el: HTMLElement, value: number, format: (n: number) => string, delay: number): () => void {
   const text = el.firstChild;
-  if (!(text instanceof Text)) return;
+  if (!(text instanceof Text) || document.visibilityState === 'hidden') return () => {};
   const final = format(value);
   const state = { v: 0 };
-  text.nodeValue = format(0);
-  animate(state, {
+  let over = false;
+  const stop = () => {
+    over = true;
+    animation.cancel();
+    document.removeEventListener('visibilitychange', onHidden);
+  };
+  const finish = () => {
+    if (over) return;
+    stop();
+    text.nodeValue = final;
+  };
+  const onHidden = () => {
+    if (document.visibilityState === 'hidden') finish();
+  };
+  const animation = animate(state, {
     v: value,
     duration: 1100,
     delay,
     ease: 'outExpo',
     onUpdate: () => {
-      if (text.isConnected) text.nodeValue = format(Math.round(state.v));
+      if (!over && text.isConnected) text.nodeValue = format(Math.round(state.v));
     },
-    onComplete: () => {
-      text.nodeValue = final;
-    },
+    onComplete: finish,
   });
+  document.addEventListener('visibilitychange', onHidden);
+  text.nodeValue = format(0);
+  return () => {
+    if (!over) stop();
+  };
 }
 
 function strokes(svg: SVGElement): SVGGeometryElement[] {
