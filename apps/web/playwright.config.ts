@@ -17,7 +17,15 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: { baseURL: remote ?? 'http://localhost:4173', ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  // `pnpm web:e2e` runs Chromium only; `pnpm --filter @bellwether/web e2e:all`
+  // runs the same tests in Playwright's Firefox and WebKit builds too, one
+  // engine after another (Friendbot rate-limits parallel sessions).
+  workers: 1,
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1440, height: 900 } } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
+  ],
   webServer: remote
     ? undefined
     : {

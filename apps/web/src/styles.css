@@ -422,6 +422,31 @@ em {
   bottom: 0.4rem;
 }
 
+.sigfig-label-mlPk .sigfig-label-inner {
+  max-width: 17rem;
+}
+
+.slab-status {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.slab-status.is-cast {
+  color: var(--bronze-deep);
+}
+
+.slab-status .stamp {
+  width: 1rem;
+  height: 1rem;
+  color: var(--bronze);
+}
+
 .sigfig-label-mlSig .sigfig-label-inner,
 .sigfig-label-stored .sigfig-label-inner {
   right: 0;
@@ -1462,11 +1487,24 @@ em {
   display: block;
 }
 
+.gone-struck {
+  position: relative;
+  display: inline-block;
+}
+
+.rule-gone .rule-signers {
+  display: flex;
+}
+
+.rule-gone .rule-note {
+  color: var(--ink-2);
+}
+
 .rule-strike {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 1.05rem;
+  left: -0.15rem;
+  right: -0.15rem;
+  top: 0.62em;
   height: 2px;
   background: var(--alarm);
   transform-origin: left center;
@@ -1474,9 +1512,8 @@ em {
 
 .accounts-fees {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.1rem;
   margin-top: 0.9rem;
   font-size: 0.85rem;
   color: var(--ink-2);
@@ -1777,6 +1814,18 @@ a.id {
     max-width: 7.5rem;
   }
 
+  .sigfig-label-mlPk .sigfig-label-inner {
+    max-width: 9.5rem;
+  }
+
+  .sigfig-label-stored .sigfig-label-inner {
+    max-width: 4.2rem;
+  }
+
+  .sigfig-stage {
+    height: 24rem;
+  }
+
   .sigfig-label-inner b {
     font-size: 0.74rem;
   }
@@ -1807,5 +1856,16 @@ a.id {
   .bar-label {
     flex-direction: column;
     gap: 0;
+  }
+}
+
+/* -------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

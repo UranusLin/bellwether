@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EXPLORER_TX } from '../config';
 import { groupDigits } from '../format';
-import { prefersReducedMotion } from '../motion';
+import { drawMark, prefersReducedMotion } from '../motion';
+import { ConfirmStamp } from './Mark';
 import type { LatestSignatures, SeenSignature } from '../signatures';
 import { SIZES } from '../sizes';
 import { STEP_IDS } from '../ledger';
@@ -29,7 +30,7 @@ const SIZES_BY_SLAB: Record<SlabId, number> = {
 const LABELS: Record<SlabId, string> = {
   ed: 'ed25519 signature',
   mlSig: 'ML-DSA-65 signature',
-  mlPk: 'ML-DSA-65 public key, sent with every signature',
+  mlPk: 'ML-DSA-65 public key, sent with each signature',
   stored: 'kept by the account',
 };
 
@@ -148,7 +149,7 @@ export function SignatureFigure({
   const ml = latest.mlDsa;
   const ed = latest.ed25519;
   return (
-    <figure className="sigfig" data-mode={mode} data-ml={ml?.status ?? 'fips'} aria-labelledby="sigfig-title">
+    <figure className="sigfig" data-mode={mode} data-ml={ml?.status ?? 'fips'} data-motion={prefersReducedMotion() ? 'static' : 'moving'} aria-labelledby="sigfig-title">
       <h2 id="sigfig-title" className="visually-hidden">
         Signatures, one tile per byte
       </h2>
@@ -159,6 +160,7 @@ export function SignatureFigure({
             <span key={id} className={`sigfig-label sigfig-label-${id}`} ref={(el) => void (labelRefs.current[id] = el)}>
               <span className="sigfig-label-inner">
                 <b>{groupDigits(SIZES_BY_SLAB[id])} B</b> {LABELS[id]}
+                {id === 'mlSig' && ml !== undefined && <SlabStatus key={`${ml.txHash}-${ml.status}`} status={ml.status} />}
               </span>
             </span>
           ))}
@@ -178,13 +180,14 @@ export function SignatureFigure({
               <>Sizes from FIPS 204. Every tile is the same height until this session signs: then height and tone show each byte’s value.</>
             ) : (
               <>
-                The ed25519 tiles are now the bytes of a real signature from this session ({sigRef(ed)}). The ML-DSA-65 tiles fill in at step 3.
+                The ed25519 tiles now show the bytes of a real signature from this session: {sigRef(ed)}. Taller and darker means a larger byte
+                value. The ML-DSA-65 tiles fill in at step 3.
               </>
             )
           ) : (
             <>
-              Height and tone are each byte’s value. These are the bytes of the ML-DSA-65 signature {ml.signer} just made, {sigRef(ml)}
-              {ed !== undefined && ed.txHash !== ml.txHash && <>; the ed25519 tiles are from {sigRef(ed)}</>}.
+              These are the bytes of the ML-DSA-65 signature that {ml.signer} just made, in {sigRef(ml)}. Taller and darker means a larger byte
+              value.{ed !== undefined && ed.txHash !== ml.txHash && <> The ed25519 tiles come from {sigRef(ed)}.</>}
             </>
           )}
         </p>
@@ -193,16 +196,31 @@ export function SignatureFigure({
   );
 }
 
+/** Under the ML-DSA slab: whether its signature is on chain yet. */
+function SlabStatus({ status }: { status: SeenSignature['status'] }) {
+  const ref = useRef<SVGSVGElement | null>(null);
+  useEffect(() => {
+    if (status === 'confirmed') drawMark(ref.current, 300);
+  }, [status]);
+  return status === 'confirmed' ? (
+    <span className="slab-status is-cast">
+      <ConfirmStamp svgRef={(el) => void (ref.current = el)} /> cast into the ledger
+    </span>
+  ) : (
+    <span className="slab-status">signed, waiting for the ledger</span>
+  );
+}
+
 function sigRef(s: SeenSignature) {
   const step = STEP_IDS.indexOf(s.step);
   return (
     <>
-      {s.status === 'confirmed' ? 'confirmed in' : 'submitted in'} step {step}, transaction{' '}
+      transaction{' '}
       <a href={`${EXPLORER_TX}${s.txHash}`} target="_blank" rel="noreferrer" className="sigfig-hash">
         {s.txHash.slice(0, 8)}…
         <span className="visually-hidden"> (full hash {s.txHash}; opens stellar.expert in a new tab)</span>
-      </a>
-      {s.status === 'submitted' && ', waiting for the ledger to close'}
+      </a>{' '}
+      of step {step}, {s.status === 'confirmed' ? 'confirmed on testnet' : 'submitted and waiting for the ledger to close'}
     </>
   );
 }

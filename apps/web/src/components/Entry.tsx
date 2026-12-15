@@ -44,7 +44,7 @@ export function Entry(props: { id: StepId; index: number; state: StepState; canR
         {state.status !== 'done' && <p className="entry-about">{copy.about}</p>}
 
         <div className="entry-action">
-          {state.status !== 'done' && (
+          {state.status !== 'done' && state.status !== 'running' && (
             <button type="button" className="btn" onClick={() => props.onRun(id)} disabled={!props.canRun} aria-describedby={`entry-${id}-status`}>
               {state.status === 'failed' ? 'Run step again' : 'Run step'}
             </button>

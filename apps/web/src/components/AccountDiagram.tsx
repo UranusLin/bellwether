@@ -24,12 +24,15 @@ export function AccountDiagram({ facts, ledger }: { facts: SessionFacts | undefi
       <AccountCard name="Account A" account={facts?.accountA} empty="Created in step 1." />
       <AccountCard name="Account B" account={facts?.accountB} empty="Created in step 6, for hybrid mode." />
       <p className="accounts-fees">
-        <span>Fees paid by this session</span>
+        <span className="accounts-fees-label">Fees paid by this session</span>
         {txCount === 0 ? (
           <span className="num">none yet</span>
         ) : (
           <span className="num">
-            <CountUp value={Number(fees)} format={fmtXlm} /> <span className="muted">· {txCount} tx</span>
+            <CountUp value={Number(fees)} format={fmtXlm} />{' '}
+            <span className="accounts-fees-count">
+              over {txCount} {txCount === 1 ? 'transaction' : 'transactions'}
+            </span>
           </span>
         )}
       </p>
@@ -140,11 +143,16 @@ function RemovedRule({ rule }: { rule: Rule }) {
   useEffect(() => strike(line.current), []);
   return (
     <li className="rule-gone">
-      <span className="rule-id">rule {rule.id}</span>
-      <span className="rule-signers">
-        {rule.signers.map((s) => s.kind).join(' + ')} <span className="rule-note">removed; no longer on the account</span>
+      <span className="rule-id">
+        <span className="gone-struck">
+          rule {rule.id}
+          <span className="rule-strike" ref={line} aria-hidden="true" />
+        </span>
       </span>
-      <span className="rule-strike" ref={line} aria-hidden="true" />
+      <span className="rule-signers">
+        <span className="gone-struck">{rule.signers.map((s) => s.kind).join(' + ')}</span>
+        <span className="rule-note">Removed: the chain no longer reports this rule.</span>
+      </span>
     </li>
   );
 }

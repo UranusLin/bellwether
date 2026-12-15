@@ -329,7 +329,7 @@ export class Slabs {
       }
     }
     const small = this.width < 520;
-    const pad = { l: 6, r: 6, t: small ? 40 : 52, b: small ? 40 : 50 };
+    const pad = small ? { l: 58, r: 6, t: 62, b: 76 } : { l: 6, r: 6, t: 54, b: 66 };
     const availW = Math.max(1, this.width - pad.l - pad.r);
     const availH = Math.max(1, this.height - pad.t - pad.b);
     const unit = Math.max((x1 - x0) / availW, (y1 - y0) / availH);
