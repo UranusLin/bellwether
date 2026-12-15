@@ -6,6 +6,8 @@ Some keys are meant to last for years. A tokenized fund's issuer admin key or a 
 
 **Live demo: <https://bellwether-pq.vercel.app>.** It runs steps 1 to 5 of the story below on Stellar testnet in your browser, with no wallet and nothing to install. See [Web demo](#web-demo) for what it does and how the hosted copy is made.
 
+**Demo video (2:29): <https://youtu.be/uhy564MvwaM>.** It records the hosted page and `pnpm demo` running against testnet. The narration is text-to-speech, and the stretches that are sped up are marked on screen.
+
 [![CI](https://github.com/UranusLin/bellwether/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UranusLin/bellwether/actions/workflows/ci.yml) [![TypeScript](https://github.com/UranusLin/bellwether/actions/workflows/ts.yml/badge.svg?branch=main)](https://github.com/UranusLin/bellwether/actions/workflows/ts.yml)
 
 Built during Stellar Hacks: Full Orbit (December 2026) with the help of AI coding assistants. All code was written during the submission period.
