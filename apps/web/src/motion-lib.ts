@@ -7,7 +7,7 @@ const EASE = 'outQuart';
 export function countUp(el: HTMLElement, value: number, format: (n: number) => string, delay: number): void {
   const text = el.firstChild;
   if (!(text instanceof Text)) return;
-  const final = text.nodeValue;
+  const final = format(value);
   const state = { v: 0 };
   text.nodeValue = format(0);
   animate(state, {

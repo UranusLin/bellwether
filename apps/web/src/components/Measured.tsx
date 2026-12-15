@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import costData from '../../../../docs/costs.json';
+import { growIn } from '../motion';
 import type { CostData } from '../costs';
 import { EXPLORER_TX } from '../config';
 import { bytes, groupDigits } from '../format';
@@ -23,6 +25,8 @@ export function Measured() {
         {COSTS.commit === null ? ', at an unknown commit' : <>, at commit <code>{COSTS.commit.slice(0, 7)}</code></>}, and wrote to{' '}
         <code>docs/costs.md</code> and <code>docs/costs.json</code>; the page is built from that file.
       </p>
+
+      <FeeBars />
 
       <h3 className="measured-sub">What each signing mode costs</h3>
       <p className="table-hint">The tables scroll sideways.</p>
@@ -122,5 +126,41 @@ export function Measured() {
         every transaction with its explorer link and the holder’s balance after each admin call.
       </p>
     </section>
+  );
+}
+
+/** The steady-state fee of each signing mode, as bars on one linear scale. Drawn in full; they grow once when first seen. */
+function FeeBars() {
+  const ref = useRef<HTMLUListElement>(null);
+  const max = Math.max(...COSTS.rows.map((r) => r.steady.feeCharged));
+  useEffect(() => {
+    const list = ref.current;
+    if (list === null || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      list.querySelectorAll<HTMLElement>('.feebar-fill').forEach((el, i) => growIn(el, 'x', i * 110));
+    }, { threshold: 0.5 });
+    io.observe(list);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <figure className="feebars" aria-labelledby="feebars-title">
+      <h3 className="measured-sub" id="feebars-title">
+        Steady-state fee for a 1 XLM transfer, to scale
+      </h3>
+      <ul className="feebars-list" ref={ref}>
+        {COSTS.rows.map((r) => (
+          <li key={r.mode} className="feebar">
+            <span className="feebar-mode">{r.mode}</span>
+            <span className="feebar-track" role="img" aria-label={`${r.mode}: ${groupDigits(r.steady.feeCharged)} stroops`}>
+              <span className={`feebar-fill${r.mode === 'ed25519' ? ' is-classic' : ''}`} style={{ width: `${(r.steady.feeCharged / max) * 100}%` }} />
+            </span>
+            <span className="feebar-num">{groupDigits(r.steady.feeCharged)}</span>
+          </li>
+        ))}
+      </ul>
+      <figcaption className="measured-note">Stroops, from the table below; the bars share one linear scale starting at zero.</figcaption>
+    </figure>
   );
 }

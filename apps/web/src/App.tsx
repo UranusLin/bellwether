@@ -134,7 +134,10 @@ export function App() {
 
   const started = STEP_IDS.some((id) => ledger.steps[id].status !== 'locked' && ledger.steps[id].status !== 'ready') || ledger.runningAll;
   const latest = useMemo(() => latestSignatures(ledger), [ledger]);
-  const storedKeyData = facts?.accountA?.rules.find((r) => r.signers[0]?.kind === 'ML-DSA-65' && r.signers.length === 1)?.signers[0]?.keyData;
+  // The key data stored for the ML-DSA key the figure shows (account A's key before any ML-DSA signature).
+  const mlSigners = [...(facts?.accountA?.rules ?? []), ...(facts?.accountB?.rules ?? [])].flatMap((r) => r.signers).filter((s) => s.kind === 'ML-DSA-65');
+  const storedKey = mlSigners.find((s) => s.label === (latest.mlDsa?.signer ?? 'ML-DSA key A'));
+  const storedKeyData = storedKey?.keyData;
   const [figureMode, setFigureMode] = useState<FigureMode>('pending');
   const byteScale = <ByteScale />;
 
@@ -159,18 +162,9 @@ export function App() {
             <h1 id="lede-title" className="lede-title">
               Some keys must stay safe for decades. Today’s signatures may not.
             </h1>
-            <p className="lede-problem">
-              The admin key of a tokenized fund may have to stay safe for decades, but the ed25519 signatures that protect it today could be
-              forged once a large enough quantum computer exists.
-            </p>
-            <p className="lede-product">
-              Bellwether lets an existing Stellar smart account add a post-quantum ML-DSA key in one transaction, then retire the old key when it is
-              ready, without moving its funds.
-            </p>
-
             <div className="hero-run">
               <p className="promise">
-                <strong>Watch it happen:</strong> real testnet transactions, about 90&nbsp;seconds, no wallet.
+                <strong>Watch it happen:</strong> real testnet transactions, one and a half to two minutes, no wallet.
               </p>
               <div className="hero-controls">
                 <button type="button" className="btn btn-primary btn-run" onClick={() => void runAll()} disabled={!ready || running || finished || ledger.runningAll}>
@@ -183,6 +177,15 @@ export function App() {
               {unavailable !== undefined && <p className="hero-unavailable">{unavailable}</p>}
               <Progress ledger={ledger} />
             </div>
+            <p className="lede-problem">
+              The admin key of a tokenized fund may have to stay safe for decades, but the ed25519 signatures that protect it today could be
+              forged once a large enough quantum computer exists.
+            </p>
+            <p className="lede-product">
+              Bellwether lets an existing Stellar smart account add a post-quantum ML-DSA key in one transaction, then retire the old key when it is
+              ready, without moving its funds.
+            </p>
+
           </div>
 
           <div className="hero-figure">

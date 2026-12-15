@@ -178,8 +178,16 @@ export class Slabs {
     for (const slab of this.slabs.values()) this.write(slab, 0);
   }
 
+  /** Data set while the figure was not visible; applied, and animated, once it is. */
+  private deferred: SlabsData | undefined;
+
   /** Sets what each slab shows. Unchanged slabs keep their state. */
   set(data: SlabsData) {
+    if (!this.visible && this.opts.motion) {
+      this.deferred = data;
+      return;
+    }
+    this.deferred = undefined;
     const now = performance.now();
     for (const [id, slab] of this.slabs) {
       const input = data[id];
@@ -204,6 +212,7 @@ export class Slabs {
       slab.baseStart = now + (input.state === 'confirmed' ? spread * 0.6 : 0);
       slab.baseDuration = this.opts.motion ? 600 : 0;
       this.animatingUntil = Math.max(this.animatingUntil, now + spread + duration + 700);
+      this.written = -1;
     }
     this.kick();
   }
@@ -225,6 +234,7 @@ export class Slabs {
 
   setVisible(visible: boolean) {
     this.visible = visible;
+    if (visible && this.deferred !== undefined) this.set(this.deferred);
     if (visible) this.kick();
     else if (this.frame !== 0) {
       cancelAnimationFrame(this.frame);
@@ -269,8 +279,13 @@ export class Slabs {
     this.draw(now);
   }
 
+  /** Time up to which tiles were last written; after the animations end, nothing needs writing again. */
+  private written = -1;
+
   private step(now: number) {
+    if (this.written >= this.animatingUntil && this.written >= 0) return;
     for (const slab of this.slabs.values()) this.write(slab, now);
+    this.written = now;
   }
 
   private write(slab: SlabEntry, now: number) {

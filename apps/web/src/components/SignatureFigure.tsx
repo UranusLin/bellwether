@@ -61,9 +61,12 @@ export function SignatureFigure({
   const labelRefs = useRef<Partial<Record<SlabId, HTMLSpanElement | null>>>({});
   const slabs = useRef<Slabs | null>(null);
 
+  // Keyed on which signature and which state, so a new phase message with the same data does not restart the animation.
+  const ml0 = latest.mlDsa;
+  const ed0 = latest.ed25519;
   const data: SlabsData = useMemo(() => {
-    const ml = latest.mlDsa;
-    const ed = latest.ed25519;
+    const ml = ml0;
+    const ed = ed0;
     const stored = storedKeyData === undefined ? undefined : hexToBytes(storedKeyData);
     return {
       ed: ed === undefined ? { state: 'fips' } : { bytes: ed.signature, state: ed.status },
@@ -71,7 +74,7 @@ export function SignatureFigure({
       mlPk: ml?.publicKey === undefined ? { state: 'fips' } : { bytes: ml.publicKey, state: ml.status },
       stored: stored === undefined || stored.length !== SIZES.mlDsaKeyData ? { state: 'fips' } : { bytes: stored, state: 'confirmed' },
     };
-  }, [latest, storedKeyData]);
+  }, [ml0?.txHash, ml0?.status, ed0?.txHash, ed0?.status, storedKeyData]);
   const dataRef = useRef(data);
   dataRef.current = data;
 

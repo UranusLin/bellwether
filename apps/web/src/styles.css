@@ -193,7 +193,7 @@ em {
 
 .lede-title {
   max-width: 17ch;
-  font-size: clamp(2.2rem, 4.1vw, 3.6rem);
+  font-size: clamp(2rem, min(4.1vw, 6.4vh), 3.6rem);
   font-weight: 420;
   line-height: 1.04;
   letter-spacing: -0.018em;
@@ -219,8 +219,12 @@ em {
 }
 
 .hero-run {
-  margin-top: 1.7rem;
-  padding-top: 1.2rem;
+  margin-top: 1.2rem;
+}
+
+.hero-run + .lede-problem {
+  margin-top: 1.1rem;
+  padding-top: 1.1rem;
   border-top: 1px solid var(--rule-strong);
 }
 
@@ -268,12 +272,9 @@ em {
 .progress-step {
   position: relative;
   height: 0.5rem;
-  background: var(--rule);
+  /* Outlined until done: 3.5:1 against the paper. */
+  box-shadow: inset 0 0 0 1px var(--control-line);
   transition: background-color 300ms ease;
-}
-
-.progress-step[data-status='ready'] {
-  background: var(--rule-strong);
 }
 
 .progress-step[data-status='running'] {
@@ -1635,6 +1636,54 @@ a.id {
   border-top: 4px double var(--ink);
 }
 
+.feebars-list {
+  max-width: 54rem;
+  margin-top: 0.8rem;
+}
+
+.feebar {
+  display: grid;
+  grid-template-columns: minmax(7rem, 12rem) minmax(0, 1fr) 4.5rem;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.3rem 0;
+  font-size: 0.92rem;
+}
+
+.feebar-track {
+  display: block;
+  height: 0.7rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.feebar-fill {
+  display: block;
+  height: 100%;
+  background: var(--bronze);
+  transform-origin: left center;
+}
+
+.feebar-fill.is-classic {
+  background: var(--ink);
+}
+
+.feebar-num {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+@media (max-width: 40rem) {
+  .feebar {
+    grid-template-columns: minmax(0, 1fr) 4rem;
+  }
+
+  .feebar-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .measured-lede {
   max-width: var(--measure);
   margin-top: 0.9rem;
@@ -1802,7 +1851,7 @@ a.id {
   }
 
   .hero {
-    padding-top: 1.4rem;
+    padding-top: 1rem;
   }
 
   .btn-run {

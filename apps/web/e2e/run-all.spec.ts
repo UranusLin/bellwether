@@ -82,6 +82,15 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
   await page.waitForTimeout(2500);
   await shoot(`${SHOTS}mid-step3${tag}-1440.png`, false);
 
+  // Step 6 on stage: its transactions are stamped one by one as they confirm.
+  const live = entry(page, 6).locator('.live-tx:not(.is-pending)');
+  await expect.poll(() => live.count(), { timeout: 6 * 60 * 1000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+  await expect(live.first().locator('.stamp-confirmed')).toBeVisible();
+  await entry(page, 6).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1300);
+  await shoot(`${SHOTS}mid-step6${tag}-1440.png`, false);
+  await page.evaluate(() => window.scrollTo(0, 0));
+
   // Wait for every entry to be done, failing at once if one stops.
   await expect
     .poll(
@@ -143,7 +152,7 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
 
   // Counted-up numbers end on the exact values.
   await page.waitForTimeout(1500);
-  for (const n of await page.locator('.summary .num[data-value]').all()) {
+  for (const n of await page.locator('.summary .num[data-value], .accounts-fees [data-value]').all()) {
     expect(await n.textContent()).toBe(xlm7(Number(await n.getAttribute('data-value'))));
   }
 
@@ -267,6 +276,20 @@ test('with reduced motion, final states are shown at once and anime.js is never 
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
   expect(requested.filter((u) => /\/motion-lib-[^/]*\.js$/.test(u))).toEqual([]);
   expect(await cspViolations(page)).toEqual([]);
+});
+
+test('the run button is on the first screen at common laptop and phone sizes', async ({ page }) => {
+  for (const [width, height] of [
+    [1366, 650],
+    [1280, 720],
+    [1440, 760],
+    [375, 650],
+    [390, 664],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Run all' }), `${width}x${height}`).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test('at 375 px nothing overflows sideways and the run button is on the first screen', async ({ page }) => {
