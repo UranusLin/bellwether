@@ -15,15 +15,51 @@ const STEPS = ['setup', 'create', 'add', 'pay', 'refuse', 'retire', 'hybrid'];
 
 const entry = (page: Page, index: number) => page.locator('.entry').nth(index);
 
-/** Records every Content-Security-Policy violation the page reports, in every engine. */
+interface Violation {
+  readonly directive: string;
+  readonly blocked: string;
+  readonly source: string;
+  readonly line: number;
+  readonly sample: string;
+}
+
+/**
+ * Records every Content-Security-Policy violation the page reports, in every
+ * engine, with its fields. Also counts one thing the page never does:
+ * Playwright's screenshot code in WebKit appends `<style>body {}</style>` to
+ * the head and removes it in the same task, to settle animations. A mutation
+ * observer sees that node added and removed in one batch, with exactly that
+ * text; the policy refuses it like any inline style.
+ */
 async function watchCsp(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as { __csp: string[] };
+    const w = window as unknown as { __csp: Violation[]; __pwStyles: number };
     w.__csp = [];
-    document.addEventListener('securitypolicyviolation', (e) => w.__csp.push(`${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}`));
+    w.__pwStyles = 0;
+    document.addEventListener('securitypolicyviolation', (e) =>
+      w.__csp.push({ directive: e.violatedDirective, blocked: e.blockedURI, source: e.sourceFile, line: e.lineNumber, sample: e.sample }),
+    );
+    new MutationObserver((records) => {
+      const removed = new Set(records.flatMap((r) => [...r.removedNodes]));
+      for (const r of records) {
+        for (const n of r.addedNodes) {
+          if (n instanceof HTMLStyleElement && r.target === document.head && n.textContent === 'body {}' && removed.has(n) && !n.isConnected) w.__pwStyles++;
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
   });
 }
-const cspViolations = (page: Page) => page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+const cspState = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __csp: Violation[]; __pwStyles: number };
+    return { violations: [...w.__csp], pwStyles: w.__pwStyles };
+  });
+const cspViolations = async (page: Page) => (await cspState(page)).violations;
+/** The fields a refused inline `<style>` element reports, with no sample and no source file. */
+const inlineStyleShape = (v: Violation) => v.directive === 'style-src-elem' && v.blocked === 'inline' && v.source === '' && v.sample === '';
+/** WebKit's console line for a refused inline stylesheet. */
+const REFUSED_STYLESHEET =
+  "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.";
 
 /** Stroops as XLM with all seven decimals, as the page formats them. */
 const xlm7 = (stroops: number) => `${Math.trunc(stroops / 1e7)}.${String(stroops % 1e7).padStart(7, '0')} XLM`;
@@ -32,22 +68,37 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await watchCsp(page);
-  // Playwright's screenshots inject a style element of their own, which the
-  // CSP refuses (WebKit logs it); messages while a screenshot is taken are
-  // not the page's.
-  let shooting = false;
+  const cspConsole: string[] = [];
   page.on('console', (m) => {
-    if (!shooting && /Content Security Policy|Refused to/i.test(m.text())) errors.push(m.text());
+    if (/Content Security Policy|Refused to/i.test(m.text())) cspConsole.push(m.text());
   });
-  const cspDuringShots: string[] = [];
+  /**
+   * Strict: every violation must be accounted for, at any time. The only ones
+   * set aside are refused inline `<style>` elements, one for each
+   * `<style>body {}</style>` node Playwright's WebKit screenshot code added
+   * and removed (see watchCsp), and WebKit's console line for each of those.
+   * In Chromium and Firefox nothing at all is set aside.
+   */
+  let shots = 0;
+  const expectNoPageViolations = async () => {
+    const { violations, pwStyles } = await cspState(page);
+    expect(violations.filter((v) => !inlineStyleShape(v))).toEqual([]);
+    const setAside = violations.filter(inlineStyleShape).length;
+    // Each such node raises exactly one violation; once they have all arrived, the counts are equal.
+    expect(setAside, 'refused inline styles not matched one to one by a Playwright screenshot style').toBe(pwStyles);
+    expect(cspConsole.filter((m) => m !== REFUSED_STYLESHEET)).toEqual([]);
+    expect(cspConsole.length).toBeLessThanOrEqual(setAside);
+    if (browserName === 'webkit') expect(pwStyles).toBeLessThanOrEqual(shots);
+    else expect(pwStyles + violations.length + cspConsole.length).toBe(0);
+    expect(errors).toEqual([]);
+  };
   const shoot = async (path: string, fullPage = true) => {
-    const before = (await cspViolations(page)).length;
-    shooting = true;
+    await expectNoPageViolations();
     await page.screenshot({ path, fullPage });
-    await page.waitForTimeout(300);
-    shooting = false;
-    // Violations caused by the screenshot's own style element are set aside the same way.
-    cspDuringShots.push(...(await cspViolations(page)).slice(before));
+    shots++;
+    // In WebKit, wait for the screenshot style's violation to arrive, then check again.
+    if (browserName === 'webkit') await expect.poll(async () => (await cspViolations(page)).filter(inlineStyleShape).length).toBe((await cspState(page)).pwStyles);
+    await expectNoPageViolations();
   };
 
   await page.goto('/');
@@ -72,6 +123,13 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
   await expect(runAll).toBeInViewport(); // on the first screen
   await expect(runAll).toBeEnabled({ timeout: 30_000 });
 
+  await expectNoPageViolations();
+  // From here to step 3's confirmation no screenshot is taken: the 3D figure,
+  // with motion on, loads the real ed25519 and ML-DSA signatures and casts
+  // them, and not a single violation or CSP console line may appear.
+  await expect(figure).toHaveAttribute('data-mode', '3d');
+  await expect(figure).toHaveAttribute('data-motion', 'moving');
+  const before = { violations: (await cspViolations(page)).length, console: cspConsole.length, shots };
   const started = Date.now();
   await runAll.click();
 
@@ -79,7 +137,11 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
   await expect(figure).toHaveAttribute('data-ml', 'confirmed', { timeout: 6 * 60 * 1000 });
   await expect(figure.locator('.sigfig-source')).toContainText('of step 3, confirmed on testnet');
   const figureHash = (await figure.locator('.sigfig-source a.sigfig-hash').first().getAttribute('href'))!.split('/').pop()!;
-  await page.waitForTimeout(2500);
+  await page.waitForTimeout(2500); // the cast animation plays out
+  expect(shots).toBe(before.shots);
+  expect((await cspViolations(page)).slice(before.violations)).toEqual([]);
+  expect(cspConsole.slice(before.console)).toEqual([]);
+  expect(errors).toEqual([]);
   await shoot(`${SHOTS}mid-step3${tag}-1440.png`, false);
 
   // Step 6 on stage: its transactions are stamped one by one as they confirm.
@@ -175,9 +237,8 @@ test('runs the whole story on testnet', async ({ page, browserName }) => {
   await page.waitForTimeout(500);
   await shoot(`${SHOTS}run-first${tag}-375.png`, false);
   await shoot(`${SHOTS}run${tag}-375.png`);
-  expect(errors).toEqual([]);
-  const all = await cspViolations(page);
-  expect(all.filter((v) => !cspDuringShots.includes(v))).toEqual([]);
+  await expectNoPageViolations();
+  console.log(`CSP: ${(await cspViolations(page)).length} violation(s), each matched to Playwright's screenshot style (${shots} screenshots); none from the page`);
 });
 
 test('a lost sendTransaction answer does not send the action twice', async ({ page }) => {
