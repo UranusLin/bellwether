@@ -5,7 +5,7 @@ import { Entry } from './components/Entry';
 import { BellMark } from './components/Mark';
 import { Measured } from './components/Measured';
 import { SessionPanel } from './components/SessionPanel';
-import { SignatureFigure, type FigureMode } from './components/SignatureFigure';
+import { SignatureFigure, type FigureMode, type StoredKey } from './components/SignatureFigure';
 import { LINKS } from './config';
 import { allDone, canRun, initialLedger, isBusy, ledgerReducer, STEP_IDS, type LedgerState, type StepId } from './ledger';
 import { preloadMotion } from './motion';
@@ -135,9 +135,15 @@ export function App() {
   const started = STEP_IDS.some((id) => ledger.steps[id].status !== 'locked' && ledger.steps[id].status !== 'ready') || ledger.runningAll;
   const latest = useMemo(() => latestSignatures(ledger), [ledger]);
   // The key data stored for the ML-DSA key the figure shows (account A's key before any ML-DSA signature).
-  const mlSigners = [...(facts?.accountA?.rules ?? []), ...(facts?.accountB?.rules ?? [])].flatMap((r) => r.signers).filter((s) => s.kind === 'ML-DSA-65');
-  const storedKey = mlSigners.find((s) => s.label === (latest.mlDsa?.signer ?? 'ML-DSA key A'));
-  const storedKeyData = storedKey?.keyData;
+  // Until that key's rule has been read back (key B during step 6), the last one read back stays, named as such.
+  const stored = useMemo((): StoredKey | undefined => {
+    const all = (['A', 'B'] as const).flatMap((account) =>
+      (facts?.[`account${account}`]?.rules ?? []).flatMap((r) =>
+        r.signers.filter((s) => s.kind === 'ML-DSA-65' && s.keyData !== undefined).map((s) => ({ account, key: s.label, hex: s.keyData! })),
+      ),
+    );
+    return all.find((s) => s.key === (latest.mlDsa?.signer ?? 'ML-DSA key A')) ?? all.find((s) => s.key === 'ML-DSA key A');
+  }, [facts, latest.mlDsa?.signer]);
   const [figureMode, setFigureMode] = useState<FigureMode>('pending');
   const byteScale = <ByteScale />;
 
@@ -189,7 +195,7 @@ export function App() {
           </div>
 
           <div className="hero-figure">
-            <SignatureFigure latest={latest} storedKeyData={storedKeyData} onMode={setFigureMode} fallback={byteScale} />
+            <SignatureFigure latest={latest} stored={stored} onMode={setFigureMode} fallback={byteScale} />
           </div>
         </section>
 

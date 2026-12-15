@@ -10,14 +10,25 @@ import type { SlabId, Slabs, SlabsData } from '../figure/slabs';
 
 export type FigureMode = 'pending' | '3d' | 'fallback';
 
-/** Whether this browser can give the page a WebGL context, tested on a throwaway canvas. */
+/** Whether this browser can give the page a WebGL context, tested on a throwaway canvas whose context is then released. */
 function webglAvailable(): boolean {
   try {
     const c = document.createElement('canvas');
-    return (c.getContext('webgl2') ?? c.getContext('webgl')) !== null;
+    const gl = c.getContext('webgl2') ?? c.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return gl !== null;
   } catch {
     return false;
   }
+}
+
+/** The key data an account stores for one ML-DSA key, as read back from the chain. */
+export interface StoredKey {
+  /** "A" or "B". */
+  readonly account: string;
+  /** The session key it belongs to, e.g. "ML-DSA key A". */
+  readonly key: string;
+  readonly hex: string;
 }
 
 const SIZES_BY_SLAB: Record<SlabId, number> = {
@@ -34,6 +45,10 @@ const LABELS: Record<SlabId, string> = {
   stored: 'kept by the account',
 };
 
+function label(id: SlabId, stored: StoredKey | undefined): string {
+  return id === 'stored' && stored !== undefined ? `kept by account ${stored.account}` : LABELS[id];
+}
+
 function hexToBytes(hex: string): Uint8Array {
   return Uint8Array.from(hex.match(/../g) ?? [], (b) => parseInt(b, 16));
 }
@@ -45,13 +60,13 @@ function hexToBytes(hex: string): Uint8Array {
  */
 export function SignatureFigure({
   latest,
-  storedKeyData,
+  stored,
   onMode,
   fallback,
 }: {
   latest: LatestSignatures;
-  /** The ML-DSA key data read back from account A's rule, hex. */
-  storedKeyData: string | undefined;
+  /** The key data read back from the chain for the ML-DSA key the figure shows, or the last one read back while that is pending. */
+  stored: StoredKey | undefined;
   onMode: (mode: FigureMode) => void;
   fallback: ReactNode;
 }) {
@@ -64,6 +79,7 @@ export function SignatureFigure({
   // Keyed on which signature and which state, so a new phase message with the same data does not restart the animation.
   const ml0 = latest.mlDsa;
   const ed0 = latest.ed25519;
+  const storedKeyData = stored?.hex;
   const data: SlabsData = useMemo(() => {
     const ml = ml0;
     const ed = ed0;
@@ -108,6 +124,15 @@ export function SignatureFigure({
           });
           slabs.current = s;
           s.set(dataRef.current);
+          // If the GPU drops the context (driver reset, too many contexts), the
+          // canvas goes blank: switch to the 2D figure for good rather than
+          // leave labels and caption over nothing.
+          const onLost = (e: Event) => {
+            e.preventDefault();
+            cleanup();
+            if (live) setMode('fallback');
+          };
+          canvas.addEventListener('webglcontextlost', onLost);
           const ro = new ResizeObserver(() => s.resize(box.clientWidth, box.clientHeight));
           ro.observe(box);
           s.resize(box.clientWidth, box.clientHeight);
@@ -124,7 +149,11 @@ export function SignatureFigure({
             s.setPointer(Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1)), Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1)));
           };
           if (motion) box.addEventListener('pointermove', move);
+          let cleaned = false;
           cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            canvas.removeEventListener('webglcontextlost', onLost);
             ro.disconnect();
             io.disconnect();
             document.removeEventListener('visibilitychange', sync);
@@ -156,13 +185,13 @@ export function SignatureFigure({
       <h2 id="sigfig-title" className="visually-hidden">
         Signatures, one tile per byte
       </h2>
-      <div className="sigfig-stage" ref={boxRef} role="img" aria-label={altText(latest, storedKeyData !== undefined)}>
+      <div className="sigfig-stage" ref={boxRef} role="img" aria-label={altText(latest, stored)}>
         <canvas ref={canvasRef} className="sigfig-canvas" />
         <div className="sigfig-labels" aria-hidden="true">
           {(Object.keys(LABELS) as SlabId[]).map((id) => (
             <span key={id} className={`sigfig-label sigfig-label-${id}`} ref={(el) => void (labelRefs.current[id] = el)}>
               <span className="sigfig-label-inner">
-                <b>{groupDigits(SIZES_BY_SLAB[id])} B</b> {LABELS[id]}
+                <b>{groupDigits(SIZES_BY_SLAB[id])} B</b> {label(id, stored)}
                 {id === 'mlSig' && ml !== undefined && <SlabStatus key={`${ml.txHash}-${ml.status}`} status={ml.status} />}
               </span>
             </span>
@@ -189,8 +218,19 @@ export function SignatureFigure({
             )
           ) : (
             <>
-              These are the bytes of the ML-DSA-65 signature that {ml.signer} just made, in {sigRef(ml)}. Taller and darker means a larger byte
-              value.{ed !== undefined && ed.txHash !== ml.txHash && <> The ed25519 tiles come from {sigRef(ed)}.</>}
+              These are the bytes of the ML-DSA-65 signature that {ml.signer} made in {sigRef(ml)}. Taller and darker means a larger byte value.
+              {ed !== undefined &&
+                (ed.txHash !== ml.txHash ? (
+                  <> The ed25519 tiles come from {sigRef(ed)}.</>
+                ) : (
+                  <> The ed25519 tiles come from the same transaction, signed by {ed.signer}.</>
+                ))}
+            </>
+          )}
+          {(ml !== undefined || ed !== undefined || stored !== undefined) && (
+            <>
+              {' '}
+              <StoredNote stored={stored} showing={ml?.signer} />
             </>
           )}
         </p>
@@ -228,9 +268,25 @@ function sigRef(s: SeenSignature) {
   );
 }
 
-function altText(latest: LatestSignatures, stored: boolean): string {
-  const base = `Four slabs of tiles, one tile per byte: an ed25519 signature, ${SIZES.ed25519Signature} tiles; an ML-DSA-65 signature, ${groupDigits(SIZES.mlDsa65Signature)} tiles; the ML-DSA-65 public key sent with it, ${groupDigits(SIZES.mlDsa65PublicKey)} tiles; and the ${SIZES.mlDsaKeyData} bytes the account stores for that key.`;
+/** Says whose key data the 33 tiles show, and whether it belongs to the key whose signature is shown. */
+function StoredNote({ stored, showing }: { stored: StoredKey | undefined; showing: string | undefined }) {
+  if (stored === undefined) return <>The {SIZES.mlDsaKeyData} key-data tiles stay flat until an account’s ML-DSA rule is read back from the chain.</>;
+  const own = `The ${SIZES.mlDsaKeyData} key-data tiles are what account ${stored.account} stores for ${stored.key}, read back from the chain`;
+  if (showing === undefined || showing === stored.key) return <>{own}.</>;
+  return (
+    <>
+      {own}; what is stored for {showing} has not been read back from the chain yet.
+    </>
+  );
+}
+
+function altText(latest: LatestSignatures, stored: StoredKey | undefined): string {
+  const base = `Four slabs of tiles, one tile per byte: an ed25519 signature, ${SIZES.ed25519Signature} tiles; an ML-DSA-65 signature, ${groupDigits(SIZES.mlDsa65Signature)} tiles; the ML-DSA-65 public key sent with it, ${groupDigits(SIZES.mlDsa65PublicKey)} tiles; and the ${SIZES.mlDsaKeyData} bytes an account stores for an ML-DSA key.`;
   const ml = latest.mlDsa;
-  if (ml === undefined) return `${base} ${stored ? 'The stored key data shows the real bytes read back from the account.' : 'All tiles are the same height: sizes only.'}`;
-  return `${base} Tile heights show the bytes of the session's real ML-DSA-65 signature, ${ml.status} in transaction ${ml.txHash}.`;
+  const keyData =
+    stored === undefined
+      ? 'The stored key data has not been read back from the chain yet.'
+      : `The stored key data shows the real bytes account ${stored.account} stores for ${stored.key}, read back from the chain${ml !== undefined && ml.signer !== stored.key ? `; the data stored for ${ml.signer} has not been read back yet` : ''}.`;
+  if (ml === undefined) return `${base} ${keyData}${latest.ed25519 === undefined ? ' The signature tiles are all the same height: sizes only.' : ''}`;
+  return `${base} Tile heights show the bytes of the session's real ML-DSA-65 signature from ${ml.signer}, ${ml.status} in transaction ${ml.txHash}. ${keyData}`;
 }

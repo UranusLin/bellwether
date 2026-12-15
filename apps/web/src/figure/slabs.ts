@@ -106,6 +106,7 @@ export class Slabs {
   private pointer = { x: 0, y: 0 };
   private readonly started = performance.now();
   private animatingUntil = 0;
+  private sun: DirectionalLight | undefined;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -134,6 +135,7 @@ export class Slabs {
     sun.shadow.bias = -0.0005;
     sun.target.position.set(20, 0, -40);
     this.scene.add(sun, sun.target);
+    this.sun = sun;
 
     const ground = new Mesh(new PlaneGeometry(600, 600), new ShadowMaterial({ opacity: 0.1 }));
     ground.rotation.x = -Math.PI / 2;
@@ -252,6 +254,10 @@ export class Slabs {
       if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
       else mat?.dispose();
     });
+    // Instance matrices and colours, the shadow map and the render lists hold GPU or CPU memory of their own.
+    for (const slab of this.slabs.values()) slab.mesh.dispose();
+    this.sun?.shadow.dispose();
+    this.renderer.renderLists.dispose();
     this.renderer.dispose();
   }
 

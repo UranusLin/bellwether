@@ -312,6 +312,35 @@ test('without WebGL the 2D figure takes the 3D one’s place, with no error', as
   expect(await cspViolations(page)).toEqual([]);
 });
 
+test('when the WebGL context is lost, the 2D figure takes the 3D one’s place', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await watchCsp(page);
+  await page.goto('/');
+  const hero = page.locator('.hero');
+  await expect(page.locator('.sigfig')).toHaveAttribute('data-mode', '3d');
+  await expect(hero).toHaveAttribute('data-figure', '3d');
+  await page.waitForTimeout(500);
+  const lost = await page.locator('canvas.sigfig-canvas').evaluate((c) => {
+    const canvas = c as HTMLCanvasElement;
+    const gl = (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    const ext = gl?.getExtension('WEBGL_lose_context');
+    ext?.loseContext();
+    return ext !== undefined && ext !== null;
+  });
+  expect(lost, 'WEBGL_lose_context available').toBe(true);
+  await expect(hero).toHaveAttribute('data-figure', 'fallback');
+  await expect(page.locator('.sigfig')).toHaveCount(0); // no labels or caption over a blank canvas
+  await expect(page.locator('canvas')).toHaveCount(0);
+  await expect(hero.locator('.scale')).toBeVisible();
+  await expect(page.locator('.scale')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Run all' })).toBeEnabled({ timeout: 30_000 });
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
 test('with reduced motion, final states are shown at once and anime.js is never loaded', async ({ page }) => {
   test.setTimeout(4 * 60 * 1000);
   await page.emulateMedia({ reducedMotion: 'reduce' });

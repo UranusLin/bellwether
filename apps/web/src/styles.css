@@ -1859,16 +1859,16 @@ a.id {
   }
 
   .sigfig-label-inner {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     max-width: 7.5rem;
   }
 
   .sigfig-label-mlPk .sigfig-label-inner {
-    max-width: 9.5rem;
+    max-width: 10rem;
   }
 
   .sigfig-label-stored .sigfig-label-inner {
-    max-width: 4.2rem;
+    max-width: 4.6rem;
   }
 
   .sigfig-stage {
@@ -1876,7 +1876,7 @@ a.id {
   }
 
   .sigfig-label-inner b {
-    font-size: 0.74rem;
+    font-size: 0.8rem;
   }
 
   .entry[data-status='running'] .entry-title {
