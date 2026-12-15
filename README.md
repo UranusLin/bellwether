@@ -356,6 +356,8 @@ This is a testnet demonstration, and the walkthrough throws all its keys away af
 
 [`docs/costs.md`](docs/costs.md) holds the tables that `pnpm costs` measured on testnet, with the date and the commit; [`docs/costs.json`](docs/costs.json) holds the same rows for the web page. `pnpm demo` prints the same tables without writing the files. Each row is a 1 XLM transfer out of a smart account; "steady" is the second identical transfer:
 
+The figures are a dated measurement, not constants: the network's fee and rent rates move. On 2026-12-15 a run of `pnpm demo` printed 23,171 and 11,158 stroops for the ML-DSA-65 and ed25519 steady transfers, 11 more than the 2026-12-14 table for each, because the rent charged for the temporary nonce entry was 1,345 instead of 1,334. The difference between the two modes was unchanged. Expect your own run to differ by small amounts like this.
+
 ```text
 Signing mode                Sig data (B)  Fee, steady (stroops)  Tx size (B)  Instructions  Fee, first use  Rent, first use
 --------------------------  ------------  ---------------------  -----------  ------------  --------------  ---------------
