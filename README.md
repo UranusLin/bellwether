@@ -309,6 +309,7 @@ What the page shows:
 - Beside the ledger (above it on narrow screens), a diagram of accounts A and B shows their rules as last read from the chain, which key sits on which rule, the key data each rule stores, A's balance, and the fees the session has paid. A rule this page read earlier and no longer finds is shown struck through as removed.
 - The running entry is the stage: each transaction is stamped as it confirms, with its fee and its signature data drawn to scale. Finished entries condense to their stamps (a diamond per confirmed transaction, a struck circle per refusal), totals and what the chain verified; the transactions and checks are one click away in a native `<details>`. Refusals stay visible.
 - Small animations (stamps drawn, fees counted up, new rules grown in, retired rules struck through) use anime.js, loaded on demand. The DOM always holds the final values; the animations only lead up to them. With `prefers-reduced-motion: reduce` there is no idle motion or counting, anime.js is not loaded, and the 3D figure draws still frames.
+- The measured section adds bars of each signing mode's steady-state fee on one linear scale, from the same `docs/costs.json` rows as the tables.
 - New runtime dependencies: `three` 0.187.0 and `animejs` 5.0.1, both pinned.
 
 The verifier Wasm in the page is `apps/web/verifier/bellwether_verifier.wasm`, a copy of `stellar contract build --package bellwether-verifier --locked` (Stellar CLI 30.0.1, Rust 1.91.1). Its SHA-256 is recorded next to it in `bellwether_verifier.wasm.sha256`, and `pnpm web:build` fails if the two differ. The Rust CI job rebuilds the contract and fails if the build differs from the recorded hash. To rebuild and compare by hand:
@@ -318,18 +319,19 @@ pnpm --filter @bellwether/web verifier-wasm            # rebuild and compare
 pnpm --filter @bellwether/web verifier-wasm --update   # after a contract change: copy the build and record its hash
 ```
 
-`pnpm web:e2e` builds the page, serves the production build and runs six Playwright tests in headless Chromium against testnet:
+`pnpm web:e2e` builds the page, serves the production build and runs seven Playwright tests in headless Chromium against testnet:
 
 1. Presses "Run all seven steps" (which must be on the first screen) and waits for every step to pass. It checks the refusals, the rules read back from the chain (including account A's rule 0 shown as removed), that the 3D figure shows step 3's confirmed ML-DSA signature and names the same transaction as the ledger, that counted-up totals end on the exact values, and confirms one transaction through the RPC. It checks that the Content-Security-Policy is present and that nothing violates it: violations are collected with a `securitypolicyviolation` listener in every engine, and those raised while Playwright takes a screenshot are set aside (its screenshots inject a style element of their own, which the policy refuses).
 2. Drops the answer to one `sendTransaction` call and checks that the step still ends with exactly one transaction.
 3. Blocks the RPC and checks the page says testnet could not be reached.
 4. Takes WebGL away and checks that the 2D figure stands in on the first screen, three.js is never downloaded, and no error or CSP violation appears.
 5. Asks for reduced motion, runs step 0, and checks that totals and stamps are final the moment it is done, that no CSS or Web Animation runs, and that anime.js is never downloaded.
-6. At 375 px with every disclosure open, checks that nothing overflows sideways, that the run button is on the first screen, and that buttons and disclosure toggles are at least 24 px tall.
+6. Checks that the run button is fully on the first screen at 1366×650, 1280×720, 1440×760, 375×650 and 390×664.
+7. At 375 px with every disclosure open, checks that nothing overflows sideways, that the run button is on the first screen, and that buttons and disclosure toggles are at least 24 px tall.
 
-The first test saves screenshots to `apps/web/screenshots/`, which is git-ignored: full page and first screen at 1440 and 375 pixels, right after load and after the run, and a first screen at 1440 pixels just after step 3's payment is confirmed. It downloads Chromium for Playwright the first time. It is not part of `pnpm test` and does not run in CI.
+The first test saves screenshots to `apps/web/screenshots/`, which is git-ignored: full page and first screen at 1440 and 375 pixels, right after load and after the run, a first screen at 1440 pixels just after step 3's payment is confirmed, and the step 6 entry while its transactions are being stamped. It downloads Chromium for Playwright the first time. It is not part of `pnpm test` and does not run in CI.
 
-Browsers: `pnpm web:e2e` uses Playwright's bundled Chromium. `pnpm --filter @bellwether/web e2e:all` runs the same six tests in Playwright's bundled Chromium, Firefox and WebKit builds, one after another. On 2026-12-15 all 18 passed (after `pnpm web:build`); the full runs took 124 s (Chromium), 89 s (Firefox) and 85 s (WebKit) for 12 transactions each. All three engines gave the page a WebGL context in headless mode and drew the 3D figure. These are Playwright's engine builds, not installed browsers: desktop Safari, the installed Chrome and Firefox apps and mobile devices have not been tested.
+Browsers: `pnpm web:e2e` uses Playwright's bundled Chromium. `pnpm --filter @bellwether/web e2e:all` runs the same seven tests in Playwright's bundled Chromium, Firefox and WebKit builds, one after another. On 2026-12-15 all 21 passed (after `pnpm web:build`, commit `f2864d9`); the full runs took 117 s (Chromium), 87 s (Firefox) and 81 s (WebKit) for 12 transactions each. All three engines gave the page a WebGL context in headless mode and drew the 3D figure. These are Playwright's engine builds, not installed browsers: desktop Safari, the installed Chrome and Firefox apps and mobile devices have not been tested.
 
 ## Issuer scenario
 
