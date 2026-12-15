@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { allDone, canRun, initialLedger, isBusy, ledgerReducer, STEP_IDS, type LedgerState, type StepId } from './ledger';
 
 const runnable = (s: LedgerState): StepId[] => STEP_IDS.filter((id) => canRun(s, id));
-import type { StepResult } from './types';
+import type { StepResult, TxRecord } from './types';
 
 const result: StepResult = { txs: [], refusals: [], checks: [], elapsedMs: 1 };
 
@@ -55,6 +55,23 @@ describe('ledger state machine', () => {
     expect(runnable(s)).toEqual(['setup']);
     s = runToDone(s, 'setup');
     expect(s.steps.setup.error).toBeUndefined();
+  });
+
+  it('keeps a failed step’s confirmed transactions on screen when it runs again', () => {
+    const tx = (hash: string): TxRecord => ({ label: hash, hash, feeCharged: 100n, rentFeeCharged: undefined, envelopeBytes: 1, sigBytes: null, signedBy: 'x' });
+    let s = runToDone(initialLedger(), 'setup');
+    s = ledgerReducer(s, { type: 'start', id: 'create' });
+    s = ledgerReducer(s, { type: 'phase', id: 'create', text: 'confirmed', confirmed: tx('a') });
+    s = ledgerReducer(s, { type: 'fail', id: 'create', error: 'lost', partial: { ...result, txs: [tx('a')] } });
+    s = ledgerReducer(s, { type: 'start', id: 'create' });
+    expect(s.steps.create.status).toBe('running');
+    expect(s.steps.create.live?.confirmed.map((t) => t.hash)).toEqual(['a']);
+    // A newly confirmed transaction joins it; a repeated report of the old one does not double it.
+    s = ledgerReducer(s, { type: 'phase', id: 'create', text: 'confirmed', confirmed: tx('a') });
+    s = ledgerReducer(s, { type: 'phase', id: 'create', text: 'confirmed', confirmed: tx('b') });
+    expect(s.steps.create.live?.confirmed.map((t) => t.hash)).toEqual(['a', 'b']);
+    // A step that was never failed starts empty.
+    expect(ledgerReducer(runToDone(initialLedger(), 'setup'), { type: 'start', id: 'create' }).steps.create).toEqual({ status: 'running' });
   });
 
   it('reports when every step is done, and resets', () => {

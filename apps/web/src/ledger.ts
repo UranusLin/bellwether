@@ -69,9 +69,15 @@ export function ledgerReducer(state: LedgerState, action: LedgerAction): LedgerS
       return initialLedger();
     case 'runAll':
       return { ...state, runningAll: action.on };
-    case 'start':
+    case 'start': {
       if (!canRun(state, action.id)) return state;
-      return set(action.id, { status: 'running' });
+      // Running a failed step again: the engine does not report actions that
+      // already succeeded (it reuses their results), so its confirmed
+      // transactions are carried over and stay on the page while it runs.
+      const prev = state.steps[action.id];
+      const kept = prev.status === 'failed' ? (prev.result?.txs ?? prev.live?.confirmed ?? []) : [];
+      return set(action.id, kept.length > 0 ? { status: 'running', live: { confirmed: [...kept] } } : { status: 'running' });
+    }
     case 'phase': {
       const current = state.steps[action.id];
       if (current.status !== 'running') return state;
