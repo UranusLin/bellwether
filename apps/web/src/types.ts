@@ -16,6 +16,16 @@ export interface TxRecord {
   readonly sigBytes: number | null;
   /** Which keys signed, in words. */
   readonly signedBy: string;
+  /** Each smart-account signer's signature data, as sent (public; no secrets). */
+  readonly signatures?: readonly AuthSignature[];
+}
+
+/** One signer's signature data in an authorization. */
+export interface AuthSignature {
+  /** Which session key signed, e.g. "ML-DSA key A". */
+  readonly label: string;
+  /** ed25519: the 64-byte signature. ML-DSA: `publicKey ‖ signature`. */
+  readonly data: Uint8Array;
 }
 
 export interface Refusal {
@@ -43,6 +53,8 @@ export interface RuleSigner {
   /** Which session key this is, e.g. "classical key A". */
   readonly label: string;
   readonly keyDataBytes: number;
+  /** The key data as stored in the rule, hex. */
+  readonly keyData?: string;
 }
 
 export interface Rule {
@@ -79,4 +91,8 @@ export interface SessionFacts {
 /** What the engine is doing right now, for the live status line. */
 export interface Phase {
   readonly text: string;
+  /** Set when a signed transaction has just been submitted. */
+  readonly submitted?: { readonly hash: string; readonly label: string; readonly signatures: readonly AuthSignature[] };
+  /** Set when a transaction has just been confirmed. */
+  readonly confirmed?: TxRecord;
 }

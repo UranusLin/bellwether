@@ -596,7 +596,7 @@ function labelSigner(native: unknown, known: readonly Named[]): RuleSigner {
       (k) => k.signer.signer.kind === 'external' && k.signer.signer.verifier === verifier && toHex(k.signer.signer.keyData) === toHex(keyData),
     );
     const kind = verifier === OZ_ED25519_VERIFIER ? 'ed25519' : keyData.length === KEY_DATA_LENGTH && keyData[0] === 65 ? 'ML-DSA-65' : 'unknown';
-    return { kind, label: match?.label ?? 'a key this page did not make', keyDataBytes: keyData.length };
+    return { kind, label: match?.label ?? 'a key this page did not make', keyDataBytes: keyData.length, keyData: toHex(keyData) };
   }
   return { kind: 'unknown', label: 'a signer of another kind', keyDataBytes: 0 };
 }

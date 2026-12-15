@@ -1,5 +1,6 @@
 import { Keypair, Operation } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
+import type { Phase } from '../types';
 import { FakeRpc } from './fake-rpc';
 import { Sender } from './sender';
 
@@ -77,5 +78,28 @@ describe('Sender: running a step again never applies an action twice', () => {
     expect(rpc.simulations).toBe(1);
     expect(rpc.sent).toEqual([]);
     expect(sender.isPending('k')).toBe(false);
+  });
+});
+
+describe('Sender: what it reports to the page', () => {
+  it('reports the submitted hash, then the confirmed record', async () => {
+    const rpc = new FakeRpc();
+    const sender = new Sender(rpc.network, Keypair.random());
+    const phases: Phase[] = [];
+    const { record } = await sender.send('k', 'Pay 1 XLM', op(), [], (p) => phases.push(p), live());
+    const submitted = phases.filter((p) => p.submitted !== undefined);
+    const confirmed = phases.filter((p) => p.confirmed !== undefined);
+    expect(submitted.map((p) => p.submitted!.hash)).toEqual([record.hash]);
+    expect(confirmed.map((p) => p.confirmed)).toEqual([record]);
+    expect(phases.indexOf(submitted[0]!)).toBeLessThan(phases.indexOf(confirmed[0]!));
+    expect(record.signatures).toEqual([]);
+  });
+
+  it('reports a confirmation found when resuming', async () => {
+    const { rpc, sender, first } = await failedFirstAttempt();
+    rpc.txStatus.set(first, 'SUCCESS');
+    const phases: Phase[] = [];
+    await sender.send('pay:Pay 1 XLM', 'Pay 1 XLM', op(), [], (p) => phases.push(p), live());
+    expect(phases.filter((p) => p.confirmed !== undefined).map((p) => p.confirmed!.hash)).toEqual([first]);
   });
 });

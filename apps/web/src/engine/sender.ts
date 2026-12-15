@@ -22,7 +22,7 @@ import {
   type DeclaredResources,
   type Network,
 } from '@bellwether/signer';
-import type { Phase, TxRecord } from '../types';
+import type { AuthSignature, Phase, TxRecord } from '../types';
 import { decideResume } from './resume';
 
 export type Report = (phase: Phase) => void;
@@ -54,6 +54,7 @@ interface Pending {
   readonly maxTime: number;
   readonly sigBytes: number | null;
   readonly signedBy: string;
+  readonly signatures: readonly AuthSignature[];
 }
 
 export interface SenderOptions {
@@ -100,6 +101,7 @@ export class Sender {
 
     signal.throwIfAborted();
     let sigBytes: number | null = null;
+    const signatures: AuthSignature[] = [];
     const authorizations: AccountAuthorization[] = auth.map((a) => ({
       account: a.account,
       contextRuleIds: a.contextRuleIds,
@@ -109,6 +111,7 @@ export class Sender {
           report({ text: `Signing the account’s auth digest with ${n.label}…` });
           const sig = await n.signer.sign(digest);
           sigBytes = (sigBytes ?? 0) + sig.length;
+          signatures.push({ label: n.label, data: Uint8Array.from(sig) });
           return sig;
         },
       })),
@@ -126,15 +129,16 @@ export class Sender {
       maxTime: Number(tx.timeBounds?.maxTime ?? 0),
       sigBytes,
       signedBy: signers,
+      signatures,
     };
     this.pending.set(key, pending);
     return this.submit(key, label, pending, report);
   }
 
   private async submit(key: string, label: string, p: Pending, report: Report): Promise<{ record: TxRecord; sent: Sent }> {
-    report({ text: `${label}: submitted, waiting for the ledger to close…` });
+    report({ text: `${label}: submitted, waiting for the ledger to close…`, submitted: { hash: p.hash, label, signatures: p.signatures } });
     const outcome = await submitTransaction(this.network, p.tx, p.resources);
-    return this.finish(key, {
+    return this.finish(key, report, {
       record: {
         label,
         hash: outcome.hash,
@@ -143,14 +147,16 @@ export class Sender {
         envelopeBytes: outcome.envelopeBytes,
         sigBytes: p.sigBytes,
         signedBy: p.signedBy,
+        signatures: p.signatures,
       },
       sent: { hash: outcome.hash, returnValue: outcome.returnValue },
     });
   }
 
-  private finish(key: string, done: { record: TxRecord; sent: Sent }) {
+  private finish(key: string, report: Report, done: { record: TxRecord; sent: Sent }) {
     this.pending.delete(key);
     this.completed.set(key, done);
+    report({ text: `${done.record.label}: confirmed.`, confirmed: done.record });
     return done;
   }
 
@@ -170,7 +176,7 @@ export class Sender {
     }
     const meta = got.resultMetaXdr;
     const ext = meta.type === 'v4' || meta.type === 'v3' ? meta.value.sorobanMeta?.ext : undefined;
-    return this.finish(key, {
+    return this.finish(key, report, {
       record: {
         label,
         hash: p.hash,
@@ -179,6 +185,7 @@ export class Sender {
         envelopeBytes: got.envelopeXdr.toXDR().length,
         sigBytes: p.sigBytes,
         signedBy: p.signedBy,
+        signatures: p.signatures,
       },
       sent: { hash: p.hash, returnValue: got.returnValue },
     });
