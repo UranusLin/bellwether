@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { AccountDiagram } from './components/AccountDiagram';
 import { ByteScale } from './components/ByteScale';
 import { Entry } from './components/Entry';
 import { BellMark } from './components/Mark';
 import { Measured } from './components/Measured';
 import { SessionPanel } from './components/SessionPanel';
+import { SignatureFigure, type FigureMode } from './components/SignatureFigure';
 import { LINKS } from './config';
-import { allDone, canRun, initialLedger, isBusy, ledgerReducer, STEP_IDS, type StepId } from './ledger';
+import { allDone, canRun, initialLedger, isBusy, ledgerReducer, STEP_IDS, type LedgerState, type StepId } from './ledger';
+import { preloadMotion } from './motion';
+import { latestSignatures } from './signatures';
+import { STEP_COPY } from './steps';
 import type { SessionFacts } from './types';
 
 type Engine = typeof import('./engine/session');
@@ -36,6 +41,7 @@ export function App() {
       );
       return;
     }
+    preloadMotion();
     import('./engine/session')
       .then((e) => {
         if (!live) return;
@@ -60,7 +66,11 @@ export function App() {
     const stale = () => gen !== generation.current;
     dispatch({ type: 'start', id });
     try {
-      const result = await s.run(id, (phase) => !stale() && dispatch({ type: 'phase', id, text: phase.text }), controller.signal);
+      const result = await s.run(
+        id,
+        (phase) => !stale() && dispatch({ type: 'phase', id, text: phase.text, submitted: phase.submitted, confirmed: phase.confirmed }),
+        controller.signal,
+      );
       if (stale()) return false;
       dispatch({ type: 'succeed', id, result });
       return true;
@@ -123,6 +133,10 @@ export function App() {
   }, [running]);
 
   const started = STEP_IDS.some((id) => ledger.steps[id].status !== 'locked' && ledger.steps[id].status !== 'ready') || ledger.runningAll;
+  const latest = useMemo(() => latestSignatures(ledger), [ledger]);
+  const storedKeyData = facts?.accountA?.rules.find((r) => r.signers[0]?.kind === 'ML-DSA-65' && r.signers.length === 1)?.signers[0]?.keyData;
+  const [figureMode, setFigureMode] = useState<FigureMode>('pending');
+  const byteScale = <ByteScale />;
 
   return (
     <div className="page">
@@ -140,25 +154,47 @@ export function App() {
       </header>
 
       <main>
-        <section className="lede" aria-labelledby="lede-title">
-          <BellMark size={44} />
-          <h1 id="lede-title" className="lede-title">
-            Some keys must stay safe for decades. Today’s signatures may not.
-          </h1>
-          <p className="lede-problem">
-            The admin key of a tokenized fund may have to stay safe for decades, but the ed25519 signatures that protect it today could be
-            forged once a large enough quantum computer exists.
-          </p>
-          <p className="lede-product">
-            Bellwether lets an existing Stellar smart account add a post-quantum ML-DSA key in one transaction, then retire the old key when it is
-            ready, without moving its funds.
-          </p>
+        <section className="hero" aria-labelledby="lede-title" data-figure={figureMode}>
+          <div className="hero-text">
+            <h1 id="lede-title" className="lede-title">
+              Some keys must stay safe for decades. Today’s signatures may not.
+            </h1>
+            <p className="lede-problem">
+              The admin key of a tokenized fund may have to stay safe for decades, but the ed25519 signatures that protect it today could be
+              forged once a large enough quantum computer exists.
+            </p>
+            <p className="lede-product">
+              Bellwether lets an existing Stellar smart account add a post-quantum ML-DSA key in one transaction, then retire the old key when it is
+              ready, without moving its funds.
+            </p>
+
+            <div className="hero-run">
+              <p className="promise">
+                <strong>Watch it happen:</strong> real testnet transactions, about 90&nbsp;seconds, no wallet.
+              </p>
+              <div className="hero-controls">
+                <button type="button" className="btn btn-primary btn-run" onClick={() => void runAll()} disabled={!ready || running || finished || ledger.runningAll}>
+                  {ledger.runningAll ? 'Running all seven steps…' : finished ? 'All seven steps done' : started ? 'Run the remaining steps' : 'Run all seven steps'}
+                </button>
+                <button type="button" className="btn btn-quiet" onClick={startOver} disabled={!ready || !started}>
+                  Start over
+                </button>
+              </div>
+              {unavailable !== undefined && <p className="hero-unavailable">{unavailable}</p>}
+              <Progress ledger={ledger} />
+            </div>
+          </div>
+
+          <div className="hero-figure">
+            <SignatureFigure latest={latest} storedKeyData={storedKeyData} onMode={setFigureMode} fallback={byteScale} />
+          </div>
         </section>
 
-        <ByteScale />
-
         <div className="workbench">
-          <SessionPanel facts={facts} unavailable={unavailable} />
+          <aside className="side" aria-label="Account state">
+            <AccountDiagram facts={facts} ledger={ledger} />
+            <SessionPanel facts={facts} unavailable={unavailable} />
+          </aside>
 
           <section className="ledger" id="ledger" aria-labelledby="ledger-title" tabIndex={-1}>
             <div className="ledger-head">
@@ -166,22 +202,10 @@ export function App() {
                 The ledger
               </h2>
               <p className="ledger-lede">
-                Seven entries, run from this page in order. Every entry except 4 sends real testnet transactions; entry 4 asks testnet to
-                check two signed payments that must fail. A full run takes about one and a half
-                to two minutes, most of it waiting for ledgers to close.
+                Seven entries, run in order, all at once from the top of the page or one at a time here. Every entry except 4 sends real testnet
+                transactions; entry 4 asks testnet to check two signed payments that must fail. Start over makes a new session with new keys and
+                accounts; during a step it stops before the next network call, and a transaction already sent may still land.
               </p>
-              <div className="ledger-controls">
-                <button type="button" className="btn btn-primary" onClick={() => void runAll()} disabled={!ready || running || finished || ledger.runningAll}>
-                  {ledger.runningAll ? 'Running all steps…' : finished ? 'All steps done' : started ? 'Run the remaining steps' : 'Run all'}
-                </button>
-                <button type="button" className="btn btn-quiet" onClick={startOver} disabled={!ready || !started}>
-                  Start over
-                </button>
-                <span className="controls-note">
-                  Start over makes a new session with new keys and accounts. During a step it stops before the next network call; a
-                  transaction already sent may still land.
-                </span>
-              </div>
             </div>
 
             <ol className="entries">
@@ -195,37 +219,38 @@ export function App() {
                 All seven steps are done. Account A now answers only to its ML-DSA key, and account B only to both of its keys together.
               </p>
             )}
-
-            <aside className="honesty" aria-labelledby="honesty-title">
-              <h3 id="honesty-title" className="honesty-title">
-                Read before trusting
-              </h3>
-              <ul>
-                <li>
-                  <strong>Rotation is two transactions.</strong> Step 2 adds the ML-DSA rule and step 5 removes the classical one. Between them,
-                  either key can act alone.
-                </li>
-                <li>
-                  <strong>Hybrid mode uses a second account.</strong> On account A, a both-keys rule next to the single-key rules would not be
-                  stronger, because either single-key rule could still be chosen. Account B keeps only the hybrid rule, so its classical-only rule is
-                  removed first.
-                </li>
-                <li>
-                  <strong>The outer transaction is still ed25519.</strong> The fee payer signs every envelope classically. Bellwether protects what
-                  the smart account authorizes, not the account that submits the transaction.
-                </li>
-                <li>
-                  <strong>Losing a key can lock the account.</strong> An account left with only a hybrid rule cannot act if either key is
-                  lost, and OpenZeppelin’s account also lets you remove its last rule. Keep a recovery rule, or test the new key on a real
-                  transaction, before you retire the old one.
-                </li>
-                <li>
-                  <strong>Unaudited, testnet only.</strong> The verifier has not been audited.
-                </li>
-              </ul>
-            </aside>
           </section>
         </div>
+
+        {figureMode !== 'fallback' && <section className="later later-scale">{byteScale}</section>}
+
+        <section className="later honesty" aria-labelledby="honesty-title">
+          <h2 id="honesty-title" className="section-title">
+            Read before trusting
+          </h2>
+          <ul>
+            <li>
+              <strong>Rotation is two transactions.</strong> Step 2 adds the ML-DSA rule and step 5 removes the classical one. Between them, either
+              key can act alone.
+            </li>
+            <li>
+              <strong>Hybrid mode uses a second account.</strong> On account A, a both-keys rule next to the single-key rules would not be stronger,
+              because either single-key rule could still be chosen. Account B keeps only the hybrid rule, so its classical-only rule is removed first.
+            </li>
+            <li>
+              <strong>The outer transaction is still ed25519.</strong> The fee payer signs every envelope classically. Bellwether protects what the
+              smart account authorizes, not the account that submits the transaction.
+            </li>
+            <li>
+              <strong>Losing a key can lock the account.</strong> An account left with only a hybrid rule cannot act if either key is lost, and
+              OpenZeppelin’s account also lets you remove its last rule. Keep a recovery rule, or test the new key on a real transaction, before you
+              retire the old one.
+            </li>
+            <li>
+              <strong>Unaudited, testnet only.</strong> The verifier has not been audited.
+            </li>
+          </ul>
+        </section>
 
         <Measured />
       </main>
@@ -249,6 +274,39 @@ export function App() {
           ), which added ML-DSA verification to Soroban. MIT licensed.
         </p>
       </footer>
+    </div>
+  );
+}
+
+/** The seven steps at a glance, on the first screen. The entries below carry the live status for screen readers. */
+function Progress({ ledger }: { ledger: LedgerState }) {
+  const current = STEP_IDS.find((id) => ledger.steps[id].status === 'running' || ledger.steps[id].status === 'failed');
+  const state = current === undefined ? undefined : ledger.steps[current];
+  return (
+    <div className="progress" aria-hidden="true">
+      <ol className="progress-steps">
+        {STEP_IDS.map((id, i) => (
+          <li key={id} className="progress-step" data-status={ledger.steps[id].status}>
+            <span className="progress-num">{i}</span>
+            <span className="progress-name">{STEP_COPY[id].title}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="progress-phase">
+        {current !== undefined && state !== undefined ? (
+          <>
+            <span className="progress-at">
+              Step {STEP_IDS.indexOf(current)} · {STEP_COPY[current].title}
+              {state.status === 'failed' ? ' · stopped' : ''}
+            </span>{' '}
+            {state.status === 'running' ? state.phase ?? 'starting…' : 'See the ledger below.'}
+          </>
+        ) : allDone(ledger) ? (
+          <span className="progress-at">All seven steps confirmed on testnet.</span>
+        ) : (
+          <span className="progress-idle">Seven steps, each listed in the ledger below with its explorer links.</span>
+        )}
+      </p>
     </div>
   );
 }

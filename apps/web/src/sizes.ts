@@ -14,3 +14,6 @@ export const SIZES = {
 } as const;
 
 export const ML_DSA_65_SIG_DATA = SIZES.mlDsa65PublicKey + SIZES.mlDsa65Signature;
+
+/** The most signature data one authorization in this demo carries: hybrid mode, both keys. */
+export const SIG_SCALE = SIZES.ed25519Signature + ML_DSA_65_SIG_DATA;

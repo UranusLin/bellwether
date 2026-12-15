@@ -2,16 +2,24 @@
  * The ledger's state machine. Steps run one at a time, in order: a step can
  * run when every step before it is done. A failed step can be run again.
  */
-import type { StepResult } from './types';
+import type { Phase, StepResult, TxRecord } from './types';
 
 export const STEP_IDS = ['setup', 'create', 'add', 'pay', 'refuse', 'retire', 'hybrid'] as const;
 export type StepId = (typeof STEP_IDS)[number];
 
 export type StepStatus = 'locked' | 'ready' | 'running' | 'done' | 'failed';
 
+/** Transactions of the running step, as the engine reports them. */
+export interface LiveTxs {
+  /** Submitted and not yet confirmed. */
+  readonly pending?: NonNullable<Phase['submitted']>;
+  readonly confirmed: readonly TxRecord[];
+}
+
 export interface StepState {
   readonly status: StepStatus;
   readonly phase?: string;
+  readonly live?: LiveTxs;
   readonly result?: StepResult;
   readonly error?: string;
 }
@@ -24,7 +32,7 @@ export interface LedgerState {
 
 export type LedgerAction =
   | { readonly type: 'start'; readonly id: StepId }
-  | { readonly type: 'phase'; readonly id: StepId; readonly text: string }
+  | { readonly type: 'phase'; readonly id: StepId; readonly text: string; readonly submitted?: Phase['submitted']; readonly confirmed?: TxRecord }
   | { readonly type: 'succeed'; readonly id: StepId; readonly result: StepResult }
   | { readonly type: 'fail'; readonly id: StepId; readonly error: string; readonly partial?: StepResult }
   | { readonly type: 'runAll'; readonly on: boolean }
@@ -64,9 +72,11 @@ export function ledgerReducer(state: LedgerState, action: LedgerAction): LedgerS
     case 'start':
       if (!canRun(state, action.id)) return state;
       return set(action.id, { status: 'running' });
-    case 'phase':
-      if (state.steps[action.id].status !== 'running') return state;
-      return set(action.id, { status: 'running', phase: action.text });
+    case 'phase': {
+      const current = state.steps[action.id];
+      if (current.status !== 'running') return state;
+      return set(action.id, { status: 'running', phase: action.text, live: nextLive(current.live, action) });
+    }
     case 'succeed': {
       if (state.steps[action.id].status !== 'running') return state;
       const next = STEP_IDS[STEP_IDS.indexOf(action.id) + 1];
@@ -80,4 +90,14 @@ export function ledgerReducer(state: LedgerState, action: LedgerAction): LedgerS
         runningAll: false,
       };
   }
+}
+
+function nextLive(live: LiveTxs | undefined, action: { submitted?: Phase['submitted']; confirmed?: TxRecord }): LiveTxs {
+  let next: LiveTxs = live ?? { confirmed: [] };
+  if (action.submitted !== undefined) next = { ...next, pending: action.submitted };
+  const done = action.confirmed;
+  if (done !== undefined && !next.confirmed.some((t) => t.hash === done.hash)) {
+    next = { confirmed: [...next.confirmed, done], ...(next.pending !== undefined && next.pending.hash !== done.hash ? { pending: next.pending } : {}) };
+  }
+  return next;
 }

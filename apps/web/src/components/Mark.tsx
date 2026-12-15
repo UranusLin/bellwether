@@ -34,3 +34,26 @@ export function ConfirmedMark() {
     </svg>
   );
 }
+
+/**
+ * The stamp put on a ledger entry for each confirmed transaction: a diamond
+ * outline drawn, then filled. Strokes marked data-draw are drawn in order.
+ */
+export function ConfirmStamp({ svgRef }: { svgRef?: (el: SVGSVGElement | null) => void }) {
+  return (
+    <svg ref={svgRef} width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="stamp stamp-confirmed">
+      <path data-fill d="M9 3.2 14.8 9 9 14.8 3.2 9Z" fill="currentColor" />
+      <path data-draw d="M9 1 17 9 9 17 1 9Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The stamp for a refusal: a circle drawn, then struck through. */
+export function RefuseStamp({ svgRef }: { svgRef?: (el: SVGSVGElement | null) => void }) {
+  return (
+    <svg ref={svgRef} width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="stamp stamp-refused">
+      <circle data-draw cx="9" cy="9" r="7.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path data-draw d="M3.6 14.4 14.4 3.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
