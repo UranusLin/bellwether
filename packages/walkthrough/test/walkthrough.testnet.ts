@@ -31,7 +31,7 @@ describe('walkthrough on testnet', () => {
   });
 
   it('deploys accounts A and B from the unmodified OpenZeppelin v0.8.0 Wasm', async () => {
-    for (const account of [result.a.account, result.b!.account, ...(result.m ? [result.m.account] : [])]) {
+    for (const account of [result.a.account, result.b!.account, ...(result.step8?.m ? [result.step8.m.account] : [])]) {
       expect(toHex(hash(await server.getContractWasmByContractId(account)))).toBe(OZ_ACCOUNT_WASM_HASH);
     }
   });
@@ -96,7 +96,7 @@ describe('walkthrough on testnet', () => {
       'the ed25519 key under its old rule 0': 'Error(Contract, #3000)',
       'the ed25519 key under rule 1': 'Error(Contract, #3002)',
       'the locked issuer key tries to issue 1 BWFUND with a classic payment': 'txBadAuth',
-      ...(result.m && {
+      ...(result.step8?.m && {
         "a corrupted ML-DSA signature, on Manatee Wallet's verifier": 'Error(Crypto, InvalidInput)',
         "a signature under Bellwether's own context string, on Manatee Wallet's verifier": 'Error(Crypto, InvalidInput)',
       }),
@@ -111,13 +111,15 @@ describe('walkthrough on testnet', () => {
   });
 
   it("step 8: pays through Manatee Wallet's verifier with each parameter set, or says why it was skipped", async () => {
-    if (result.m === undefined) {
+    expect(result.step8!.error).toBeUndefined();
+    const { m, costs } = result.step8!;
+    if (m === undefined) {
       expect(lines.some((l) => l.startsWith('  skipped: ') && l.includes(MANATEE_VERIFIER))).toBe(true);
-      expect(result.manateeCosts).toBeUndefined();
+      expect(costs).toBeUndefined();
       return;
     }
-    expect(await rule(result.m.account, 2)).toEqual([['External', MANATEE_VERIFIER, 35, expect.any(Number)]]);
-    expect(result.manateeCosts!.map((c) => c.sigDataBytes)).toEqual([3732, 5261, 7219]);
-    for (const c of result.manateeCosts!) expect(c.steady.feeCharged).toBeLessThan(100_000n);
+    expect(await rule(m.account, 2)).toEqual([['External', MANATEE_VERIFIER, 35, expect.any(Number)]]);
+    expect(costs!.map((c) => c.sigDataBytes)).toEqual([3732, 5261, 7219]);
+    for (const c of costs!) expect(c.steady.feeCharged).toBeLessThan(100_000n);
   });
 });

@@ -172,3 +172,14 @@ export function costNotes(rows: readonly CostRow[]): string[] {
   ];
   return lines;
 }
+
+/** Prints both tables and the notes under them. */
+export function printCosts(section: Section, rows: readonly CostRow[]): void {
+  section.print('');
+  for (const line of costTable(rows).split('\n')) section.print(`  ${line}`);
+  section.print('');
+  section.print('  Steady-state fee by part (stroops):');
+  for (const line of breakdownTable(rows).split('\n')) section.print(`  ${line}`);
+  section.print('');
+  for (const line of costNotes(rows)) section.print(`  ${line}`);
+}

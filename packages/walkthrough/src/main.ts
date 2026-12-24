@@ -35,8 +35,8 @@ try {
   console.log(`  verifier    ${result.verifier}`);
   console.log(`  account A   ${result.a.account}${quick ? '' : ' (ML-DSA-65 key only, after step 5)'}`);
   if (result.b) console.log(`  account B   ${result.b.account} (hybrid rule only)`);
-  if (result.m) console.log(`  account M   ${result.m.account} (keys on Manatee Wallet's verifier)`);
-  else if (!quick) console.log('  account M   none: step 8 was skipped, see above');
+  if (result.step8?.m) console.log(`  account M   ${result.step8.m.account} (keys on Manatee Wallet's verifier)`);
+  else if (result.step8) console.log(`  account M   step 8 ${result.step8.error === undefined ? 'was skipped' : 'failed'}, see above`);
   if (result.asset) console.log(`  asset       ${result.asset.code} issued by ${result.asset.issuer} (locked), contract ${result.asset.sac}`);
   console.log(`  refused     ${result.negativeChecks.length} invalid authorizations`);
   console.log('');
@@ -45,10 +45,15 @@ try {
   console.log('Fees are what the network charged, in stroops (1 XLM = 10,000,000 stroops).');
   console.log('Instructions are the budget declared from the enforcing simulation, not a measurement.');
   if (writeCosts && result.costs) {
-    const path = writeCostsMarkdown(result.costs, result.manateeCosts);
+    const path = writeCostsMarkdown(result.costs, result.step8?.costs);
     console.log(`Wrote ${path}.`);
   }
   console.log(`Done in ${seconds} s.`);
+  // Steps 1 to 7 are reported above, but a failure in step 8 still fails the run.
+  if (result.step8?.error !== undefined) {
+    console.error(`FAILED: step 8 (Manatee Wallet's verifier): ${result.step8.error}`);
+    process.exitCode = 1;
+  }
 } catch (e) {
   console.log('');
   if (e instanceof VerifierBuildError) {

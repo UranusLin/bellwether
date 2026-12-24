@@ -15,11 +15,11 @@
 import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-sdk';
 import { toHex, type Network } from '@bellwether/signer';
 import { NETWORK_PASSPHRASE, RPC_URL } from './config.js';
-import { breakdownTable, costNotes, costRows, costTable, manateeCostRows, scratchAccountC, type CostRow } from './costs.js';
+import { costRows, manateeCostRows, printCosts, scratchAccountC, type CostRow } from './costs.js';
 import { prepareIssuer, type IssuedAsset, type PreparedAsset } from './issuer.js';
 import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
-import { storyM, type StoryM } from './manatee.js';
+import { runStep8, storyM, type Step8 } from './manatee.js';
 import type { Row } from './report.js';
 import { storyA, type StoryA } from './story-a.js';
 import { storyB, type StoryB } from './story-b.js';
@@ -35,12 +35,10 @@ export interface WalkthroughResult {
   readonly verifierWasmHash: string;
   readonly a: StoryA;
   readonly b?: StoryB;
-  /** Undefined in a quick run, and when Manatee Wallet's verifier is not on testnet. */
-  readonly m?: StoryM;
+  /** Undefined in a quick run. Check `step8.error`: a failure there does not reject the run. */
+  readonly step8?: Step8;
   readonly asset?: IssuedAsset;
   readonly costs?: readonly CostRow[];
-  /** The same measurements from step 8; undefined when it did not run. */
-  readonly manateeCosts?: readonly CostRow[];
   readonly rows: readonly Row[];
   readonly negativeChecks: readonly NegativeCheck[];
 }
@@ -77,7 +75,6 @@ export async function runWalkthrough(
       recipient: Keypair.random(),
       payerB: Keypair.random(),
       payerC: Keypair.random(),
-      payerM: Keypair.random(),
       issuer: Keypair.random(),
       holder: Keypair.random(),
     };
@@ -119,18 +116,22 @@ export async function runWalkthrough(
 
     let taskB: Promise<StoryB> | undefined;
     let taskC: ReturnType<typeof scratchAccountC> | undefined;
-    let taskM: Promise<StoryM | undefined> | undefined;
+    let taskM: Promise<Step8> | undefined;
     if (full) {
       const laneB = new Lane(network, keys.payerB, s4!);
       const laneC = new Lane(network, keys.payerC, s7!);
-      const laneM = new Lane(network, keys.payerM, s8!);
+      const laneM = new Lane(network, Keypair.random(), s8!); // step 8 funds it, if it runs
       laneB.upstream = upstream;
       laneC.upstream = upstream;
       laneM.upstream = upstream;
       lanes.push(laneB, laneC, laneM);
       taskB = storyB(laneB, s4!, { verifier, sac });
       taskC = scratchAccountC(laneC, s7!, { verifier, sac });
-      taskM = storyM(laneM, s8!, { sac });
+      taskM = runStep8(
+        s8!,
+        () => storyM(laneM, s8!, { sac }),
+        (m) => manateeCostRows(server, m.payments),
+      );
     }
 
     const settled = await Promise.allSettled([taskA, taskB, taskC, taskM, issuerTask]);
@@ -139,21 +140,12 @@ export async function runWalkthrough(
 
     const a = await taskA;
     let costs: CostRow[] | undefined;
-    let manateeCosts: CostRow[] | undefined;
+    const step8 = await taskM;
     if (full) {
       const b = (await taskB)!;
       const c = (await taskC)!;
       costs = await costRows(server, { ed25519: b.ed25519Payments, m44: c.m44, m65: a.mlDsaPayments, m87: c.m87, hybrid: b.hybridPayments });
-      const m = await taskM;
-      if (m !== undefined) manateeCosts = await manateeCostRows(server, m.payments);
-      const allCosts = [...costs, ...(manateeCosts ?? [])];
-      s7!.print('');
-      for (const line of costTable(allCosts).split('\n')) s7!.print(`  ${line}`);
-      s7!.print('');
-      s7!.print('  Steady-state fee by part (stroops):');
-      for (const line of breakdownTable(allCosts).split('\n')) s7!.print(`  ${line}`);
-      s7!.print('');
-      for (const line of costNotes(allCosts)) s7!.print(`  ${line}`);
+      printCosts(s7!, [...costs, ...(step8?.costs ?? [])]);
       s7!.finish();
     }
 
@@ -163,10 +155,9 @@ export async function runWalkthrough(
       verifierWasmHash,
       a,
       b: taskB === undefined ? undefined : await taskB,
-      m: await taskM,
+      step8,
       asset: issuerTask === undefined ? undefined : publicAsset(await issuerTask),
       costs,
-      manateeCosts,
       rows: log.rows,
       negativeChecks: lanes.flatMap((l) => l.negativeChecks),
     };

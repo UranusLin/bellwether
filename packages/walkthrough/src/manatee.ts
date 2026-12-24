@@ -21,7 +21,8 @@ import {
   type TransactionOutcome,
 } from '@bellwether/signer';
 import { FUNDING_STROOPS, PAYMENT_STROOPS } from './config.js';
-import { Lane, check, transfer, units } from './lane.js';
+import type { CostRow } from './costs.js';
+import { Lane, check, fundAccount, transfer, units } from './lane.js';
 import type { Section } from './log.js';
 import { ML_DSA_INVALID, addRule, corrupting, createAccount } from './story-a.js';
 import { contractWasmHash } from './upstream.js';
@@ -61,23 +62,75 @@ export function manateeSkipReason(found: string | undefined): string | undefined
     : `the contract at ${MANATEE_VERIFIER} has Wasm hash ${found}, not the published ${MANATEE_VERIFIER_WASM_HASH}`;
 }
 
+/**
+ * As {@link manateeSkipReason}, with the lookup itself. A lookup that fails,
+ * for whatever reason, is a reason to skip: it says nothing about our signer.
+ */
+export async function lookupSkipReason(lookup: () => Promise<string | undefined>): Promise<string | undefined> {
+  let found: string | undefined;
+  try {
+    found = await lookup();
+  } catch (e) {
+    return `looking up the contract at ${MANATEE_VERIFIER} failed: ${errorText(e)}`;
+  }
+  return manateeSkipReason(found);
+}
+
+/** One line of text for anything thrown; the SDK also rejects with plain objects. */
+export function errorText(e: unknown): string {
+  const message = typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : typeof e === 'object' ? JSON.stringify(e) : String(e);
+  return message.split('\n', 1)[0]!;
+}
+
 export interface StoryM {
   readonly account: string;
   /** First use, then steady state, per parameter set. */
   readonly payments: Readonly<Record<ParameterSet, readonly TransactionOutcome[]>>;
 }
 
-/** Runs step 8, or prints why it was skipped and returns undefined. */
+export interface Step8 {
+  /** Undefined when the step was skipped or failed. */
+  readonly m?: StoryM;
+  readonly costs?: readonly CostRow[];
+  /** Why the step failed after it started. */
+  readonly error?: string;
+}
+
+/**
+ * Runs step 8 and measures its costs. Never rejects: a failure is printed in
+ * the step's section and returned, so that the results of steps 1 to 7 are
+ * still reported. The caller must still fail the run.
+ */
+export async function runStep8(
+  section: Section,
+  story: () => Promise<StoryM | undefined>,
+  measure: (m: StoryM) => Promise<readonly CostRow[]>,
+): Promise<Step8> {
+  try {
+    const m = await story();
+    return m === undefined ? {} : { m, costs: await measure(m) };
+  } catch (e) {
+    const error = errorText(e);
+    section.print(`  FAILED: step 8 (Manatee Wallet's verifier): ${error}`);
+    return { error };
+  } finally {
+    section.finish();
+  }
+}
+
+/** The transactions of step 8, or undefined after printing why it was skipped. */
 export async function storyM(lane: Lane, section: Section, ctx: { sac: string }): Promise<StoryM | undefined> {
   lane.out = section;
   const { sac } = ctx;
-  const skip = manateeSkipReason(await contractWasmHash(lane.network.server, MANATEE_VERIFIER));
+  const skip = await lookupSkipReason(() => contractWasmHash(lane.network.server, MANATEE_VERIFIER));
   if (skip !== undefined) {
     lane.print(`  skipped: ${skip}`);
-    section.finish();
     return undefined;
   }
   lane.print(`  verifier ${MANATEE_VERIFIER}, deployed by Manatee Wallet; its Wasm hash is the published ${MANATEE_VERIFIER_WASM_HASH.slice(0, 8)}…`);
+
+  await fundAccount(lane.network.server, lane.payer.publicKey());
+  lane.print('  funded a new fee payer through Friendbot');
 
   const classical = ed25519Signer(lane.upstream.edVerifier, Keypair.random());
   // M pays its own fee payer, as B and C do.
@@ -108,6 +161,5 @@ export async function storyM(lane: Lane, section: Section, ctx: { sac: string })
   const expected = 2n * FUNDING_STROOPS - 6n * PAYMENT_STROOPS;
   check(left === expected, `account M should hold ${units(expected)} XLM, holds ${units(left)}`);
   lane.print(`  check account M ${units(2n * FUNDING_STROOPS)} → ${units(left)} XLM after six payments`);
-  section.finish();
   return { account, payments };
 }
