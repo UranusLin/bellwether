@@ -45,7 +45,7 @@ try {
   console.log('Fees are what the network charged, in stroops (1 XLM = 10,000,000 stroops).');
   console.log('Instructions are the budget declared from the enforcing simulation, not a measurement.');
   if (writeCosts && result.costs) {
-    const path = writeCostsMarkdown(result.costs);
+    const path = writeCostsMarkdown(result.costs, result.manateeCosts);
     console.log(`Wrote ${path}.`);
   }
   console.log(`Done in ${seconds} s.`);

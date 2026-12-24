@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { hash, Networks, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import { SimulationError, simulateRead, toHex, type Network } from '@bellwether/signer';
 import { OZ_ACCOUNT_WASM_HASH, PAYMENT_STROOPS, RPC_URL } from '../src/config.js';
+import { MANATEE_VERIFIER } from '../src/manatee.js';
 import { runWalkthrough, type WalkthroughResult } from '../src/flow.js';
 
 describe('walkthrough on testnet', () => {
@@ -30,7 +31,7 @@ describe('walkthrough on testnet', () => {
   });
 
   it('deploys accounts A and B from the unmodified OpenZeppelin v0.8.0 Wasm', async () => {
-    for (const account of [result.a.account, result.b!.account]) {
+    for (const account of [result.a.account, result.b!.account, ...(result.m ? [result.m.account] : [])]) {
       expect(toHex(hash(await server.getContractWasmByContractId(account)))).toBe(OZ_ACCOUNT_WASM_HASH);
     }
   });
@@ -95,6 +96,10 @@ describe('walkthrough on testnet', () => {
       'the ed25519 key under its old rule 0': 'Error(Contract, #3000)',
       'the ed25519 key under rule 1': 'Error(Contract, #3002)',
       'the locked issuer key tries to issue 1 BWFUND with a classic payment': 'txBadAuth',
+      ...(result.m && {
+        "a corrupted ML-DSA signature, on Manatee Wallet's verifier": 'Error(Crypto, InvalidInput)',
+        "a signature under Bellwether's own context string, on Manatee Wallet's verifier": 'Error(Crypto, InvalidInput)',
+      }),
     };
     expect(result.negativeChecks.map((c) => c.name).sort()).toEqual(Object.keys(expected).sort());
     for (const c of result.negativeChecks) expect(c.observed, c.name).toContain(expected[c.name]);
@@ -103,5 +108,16 @@ describe('walkthrough on testnet', () => {
   it('step 7: measures all five signing modes, with warm ML-DSA transfers under 100,000 stroops', () => {
     expect(result.costs!.map((c) => c.mode)).toEqual(['ed25519', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87', 'hybrid ed25519 + ML-DSA-65']);
     for (const c of result.costs!) expect(c.steady.feeCharged).toBeLessThan(100_000n);
+  });
+
+  it("step 8: pays through Manatee Wallet's verifier with each parameter set, or says why it was skipped", async () => {
+    if (result.m === undefined) {
+      expect(lines.some((l) => l.startsWith('  skipped: ') && l.includes(MANATEE_VERIFIER))).toBe(true);
+      expect(result.manateeCosts).toBeUndefined();
+      return;
+    }
+    expect(await rule(result.m.account, 2)).toEqual([['External', MANATEE_VERIFIER, 35, expect.any(Number)]]);
+    expect(result.manateeCosts!.map((c) => c.sigDataBytes)).toEqual([3732, 5261, 7219]);
+    for (const c of result.manateeCosts!) expect(c.steady.feeCharged).toBeLessThan(100_000n);
   });
 });

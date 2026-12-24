@@ -2,11 +2,11 @@
  * Step 7: the cost of one authorized transfer out of a smart account, by
  * signing mode, measured in this run. ML-DSA-65 comes from account A,
  * ed25519 and hybrid from account B, ML-DSA-44 and -87 from a scratch
- * account C made here.
+ * account C made here. Rows from step 8 (account M) follow when it ran.
  */
-import { generateMlDsaKey, mlDsaSigner, sizes, type TransactionOutcome } from '@bellwether/signer';
+import { PARAMETER_SETS, generateMlDsaKey, mlDsaSigner, sizes, type ParameterSet, type TransactionOutcome } from '@bellwether/signer';
 import type { rpc } from '@stellar/stellar-sdk';
-import { feeBreakdown, fetchFeeConfig, type FeeBreakdown } from './fees.js';
+import { feeBreakdown, fetchFeeConfig, type FeeBreakdown, type FeeConfig } from './fees.js';
 import { PAYMENT_STROOPS } from './config.js';
 import { Lane, transfer, units } from './lane.js';
 import type { Section } from './log.js';
@@ -45,6 +45,26 @@ export async function scratchAccountC(lane: Lane, section: Section, ctx: { verif
   return { m44, m87 };
 }
 
+function rowBuilder(server: rpc.Server, cfg: FeeConfig) {
+  return async (mode: string, sigDataBytes: number, o: readonly TransactionOutcome[]): Promise<CostRow> => ({
+    mode,
+    sigDataBytes,
+    first: o[0]!,
+    steady: o[1]!,
+    firstFees: await feeBreakdown(server, cfg, o[0]!.hash),
+    steadyFees: await feeBreakdown(server, cfg, o[1]!.hash),
+  });
+}
+
+/** Step 8's transfers, checked by Manatee Wallet's verifier instead of ours. */
+export async function manateeCostRows(
+  server: rpc.Server,
+  payments: Readonly<Record<ParameterSet, readonly TransactionOutcome[]>>,
+): Promise<CostRow[]> {
+  const row = rowBuilder(server, await fetchFeeConfig(server));
+  return Promise.all(PARAMETER_SETS.map((set) => row(`ML-DSA-${set}, Manatee Wallet's verifier`, sizes(set).sigData, payments[set])));
+}
+
 export async function costRows(
   server: rpc.Server,
   p: {
@@ -55,15 +75,7 @@ export async function costRows(
     hybrid: readonly TransactionOutcome[];
   },
 ): Promise<CostRow[]> {
-  const cfg = await fetchFeeConfig(server);
-  const row = async (mode: string, sigDataBytes: number, o: readonly TransactionOutcome[]): Promise<CostRow> => ({
-    mode,
-    sigDataBytes,
-    first: o[0]!,
-    steady: o[1]!,
-    firstFees: await feeBreakdown(server, cfg, o[0]!.hash),
-    steadyFees: await feeBreakdown(server, cfg, o[1]!.hash),
-  });
+  const row = rowBuilder(server, await fetchFeeConfig(server));
   return [
     await row('ed25519', 64, p.ed25519),
     await row('ML-DSA-44', sizes(44).sigData, p.m44),

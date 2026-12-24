@@ -15,7 +15,7 @@
 import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-sdk';
 import { toHex, type Network } from '@bellwether/signer';
 import { NETWORK_PASSPHRASE, RPC_URL } from './config.js';
-import { breakdownTable, costNotes, costRows, costTable, scratchAccountC, type CostRow } from './costs.js';
+import { breakdownTable, costNotes, costRows, costTable, manateeCostRows, scratchAccountC, type CostRow } from './costs.js';
 import { prepareIssuer, type IssuedAsset, type PreparedAsset } from './issuer.js';
 import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
@@ -39,6 +39,8 @@ export interface WalkthroughResult {
   readonly m?: StoryM;
   readonly asset?: IssuedAsset;
   readonly costs?: readonly CostRow[];
+  /** The same measurements from step 8; undefined when it did not run. */
+  readonly manateeCosts?: readonly CostRow[];
   readonly rows: readonly Row[];
   readonly negativeChecks: readonly NegativeCheck[];
 }
@@ -137,17 +139,21 @@ export async function runWalkthrough(
 
     const a = await taskA;
     let costs: CostRow[] | undefined;
+    let manateeCosts: CostRow[] | undefined;
     if (full) {
       const b = (await taskB)!;
       const c = (await taskC)!;
       costs = await costRows(server, { ed25519: b.ed25519Payments, m44: c.m44, m65: a.mlDsaPayments, m87: c.m87, hybrid: b.hybridPayments });
+      const m = await taskM;
+      if (m !== undefined) manateeCosts = await manateeCostRows(server, m.payments);
+      const allCosts = [...costs, ...(manateeCosts ?? [])];
       s7!.print('');
-      for (const line of costTable(costs).split('\n')) s7!.print(`  ${line}`);
+      for (const line of costTable(allCosts).split('\n')) s7!.print(`  ${line}`);
       s7!.print('');
       s7!.print('  Steady-state fee by part (stroops):');
-      for (const line of breakdownTable(costs).split('\n')) s7!.print(`  ${line}`);
+      for (const line of breakdownTable(allCosts).split('\n')) s7!.print(`  ${line}`);
       s7!.print('');
-      for (const line of costNotes(costs)) s7!.print(`  ${line}`);
+      for (const line of costNotes(allCosts)) s7!.print(`  ${line}`);
       s7!.finish();
     }
 
@@ -160,6 +166,7 @@ export async function runWalkthrough(
       m: await taskM,
       asset: issuerTask === undefined ? undefined : publicAsset(await issuerTask),
       costs,
+      manateeCosts,
       rows: log.rows,
       negativeChecks: lanes.flatMap((l) => l.negativeChecks),
     };
