@@ -45,6 +45,7 @@ The story. Every step runs in `pnpm demo`:
 5. Retire the Ed25519 key on account A by removing its rule, so that only the ML-DSA key remains.
 6. Issuer scenario: after step 5, account A becomes the admin of a new asset's Stellar Asset Contract, proves it can act with the ML-DSA key, and only then is the issuer account locked. See [Issuer scenario](#issuer-scenario).
 7. Cost tables measured in the same run, with each fee split into its parts. See [Costs](#costs).
+8. Interop: on a new account M, the same signer pays through the ML-DSA verifier that Manatee Wallet deployed on testnet. See [Works with another verifier](#works-with-another-verifier).
 
 Steps 4 and 5 use two accounts because they end in different places. A moves all the way to ML-DSA only; B shows the hybrid policy as the place an owner stops. On one account, a hybrid rule next to the single-key rules would not be stronger, because either single-key rule could still be selected.
 
@@ -65,11 +66,11 @@ No keys, accounts, environment variables or configuration files are needed:
 
 ```sh
 pnpm install
-pnpm demo            # all seven steps
+pnpm demo            # all eight steps
 pnpm demo --quick    # steps 1 to 3 only
 ```
 
-Every run starts from nothing, so it can be repeated. It funds new testnet accounts through Friendbot: three fee payers, a payment recipient, an asset issuer and an asset holder. It deploys a new instance of the Bellwether verifier and creates three new smart accounts: A, B and the scratch account C used for costs. Nothing is saved, and secret keys are never printed. Accounts A, B and C use separate fee payers and run at the same time. The output is still printed in step order.
+Every run starts from nothing, so it can be repeated. It funds new testnet accounts through Friendbot: four fee payers, a payment recipient, an asset issuer and an asset holder. It deploys a new instance of the Bellwether verifier and creates four new smart accounts: A, B, the scratch account C used for costs, and M for step 8. Nothing is saved, and secret keys are never printed. Accounts A, B, C and M use separate fee payers and run at the same time. The output is still printed in step order.
 
 The smart accounts run OpenZeppelin's v0.8.0 multisig smart-account example, the build that Smart Account Kit recommends (Wasm hash `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`). It is used as deployed on testnet, not modified by us; Smart Account Kit's deployment notes record the build (upstream commit `ddc327eb`) and its testnet upload. The Ed25519 signers use the OpenZeppelin Ed25519 verifier instance that Smart Account Kit uses on testnet (`CAAVTMCBXEIBPR64EAASKFXERVPYFZA2JYP5A3BG6PESWEFUJX5IHKN4`). That instance runs the build from stellar-contracts commit `1e513890` (Wasm `60e8798d…`), not the v0.8.0 build. The walkthrough checks both on testnet before it starts.
 
@@ -95,12 +96,14 @@ Each refusal below is checked in simulation with `__check_auth` enforced, so not
 | 5 | the Ed25519 key under A's removed rule 0 | `Error(Contract, #3000)`, `ContextRuleNotFound` |
 | 5 | the Ed25519 key under A's ML-DSA rule 1 | `Error(Contract, #3002)`, `UnvalidatedContext` |
 | 6 | the locked issuer key sends a classic payment | `txBadAuth`, rejected by the network |
+| 8 | through Manatee Wallet's verifier, the ML-DSA signature has one byte changed | `Error(Crypto, InvalidInput)`, from the host's ML-DSA check |
+| 8 | through Manatee Wallet's verifier, a signature under Bellwether's context string | `Error(Crypto, InvalidInput)`, from the host's ML-DSA check |
 
 Hybrid mode relies on two rules in OpenZeppelin v0.8.0 (`smart_account/storage.rs`). A rule without policies is satisfied only when every one of its signers signs (`get_validated_context_by_id`). A signature from a signer outside the selected rule is refused (`do_check_auth`). The hybrid payments put an Ed25519 signer and an ML-DSA signer in one signature map. The map is built in host order, and the walkthrough passes the signers in the opposite order on purpose.
 
 Rotating the key on account A takes two transactions: step 2 adds the ML-DSA rule, and step 5 removes the Ed25519 rule.
 
-The output of a `pnpm costs` run on 2026-12-15 (local time; 2026-12-14 UTC), trimmed. `pnpm costs` runs the same walkthrough as `pnpm demo` and also writes `docs/costs.md`:
+The output of a `pnpm costs` run on 2026-12-15 (local time; 2026-12-14 UTC), before step 8 was added, trimmed. `pnpm costs` runs the same walkthrough as `pnpm demo` and also writes `docs/costs.md`:
 
 ```text
 Setup
@@ -264,7 +267,7 @@ Done in 99 s.
 Notes on the output:
 
 - Fees are what the network charged. Most of the large fees are rent; see [Costs](#costs).
-- Full runs typically take 1.5 to 2 minutes on a warm machine; the first run in a new clone also builds the contract. Measured on 2026-12-15 on an Apple Silicon Mac: warm full runs took 93 and 99 seconds, and `pnpm test:testnet` 97 and 101 seconds. In a new clone, the first full run took 110 seconds including the contract build (with the Cargo cache already filled). `--quick` took 56 and 61 seconds. Testnet confirms a transaction about every 5 seconds.
+- Full runs typically take 1.5 to 2 minutes on a warm machine; the first run in a new clone also builds the contract. Measured on 2026-12-15 on an Apple Silicon Mac: warm full runs took 93 and 99 seconds, and `pnpm test:testnet` 97 and 101 seconds. In a new clone, the first full run took 110 seconds including the contract build (with the Cargo cache already filled). `--quick` took 56 and 61 seconds. With step 8, which runs in parallel with the others, a warm full run on 2026-12-24 took 99 seconds. Testnet confirms a transaction about every 5 seconds.
 - Cold, the first run also builds the verifier, and the walkthrough streams that build's output. With Rust 1.91.1 already installed, an empty Cargo cache and an empty target directory, the build took 27 seconds on an Apple Silicon Mac, including downloading the crates. It produced the same Wasm hash as the warm builds. A machine without the pinned toolchain first downloads it through rustup; that download was not measured.
 - The verifier Wasm hash in the output is the build from this machine. If your build has a different hash, and that hash is not on testnet yet, the walkthrough uploads it first. An upload of an earlier 3847-byte build of the verifier through the same helper cost 11,065 stroops.
 
@@ -363,9 +366,45 @@ What remains classical, and what the lock changes:
 
 This is a testnet demonstration, and the walkthrough throws all its keys away afterwards. Do not copy it to mainnet as is. There, test the admin path on the real accounts first, and keep a way to recover the admin account (see [Limits](#limits)) before locking an issuer.
 
+## Works with another verifier
+
+Step 8 of `pnpm demo` uses the same signer package with an ML-DSA verifier that we did not write or deploy: [Manatee Wallet](https://github.com/lightsail-network/manatee-wallet)'s verifier on testnet, one of the two community verifiers that Stellar's guide [Adding ML-DSA to an existing account](https://developers.stellar.org/docs/build/quantum-readiness/upgrade-existing-accounts) names. A new OpenZeppelin account M, created with an Ed25519 key, adds one rule per parameter set, and each ML-DSA key alone then authorizes two 1 XLM payments.
+
+- Verifier contract (testnet): `CANJ3PIMAOBUEIJRQN7FZ2MHUISKQH7PDXHU4L5HLRMK6HSUSFTB6J43`
+- Wasm hash: `041be009d865a6e1358c3b59d48e50348e6684d514b9e60aef4a544101c5249b`
+
+Both are published in section 12 of Manatee's [`spec/formats.md`](https://github.com/lightsail-network/manatee-wallet/blob/12c0f889ec8e4730811a4188240b0f7886ab1cb9/spec/formats.md#12-contracts-on-the-network), read at commit `12c0f889`. The step was written from sections 5 and 6 of that document, not from Manatee's code. It checks the Wasm hash on testnet first. If the contract is missing or has other code, for example after a testnet reset, the step prints one line saying why it was skipped, and the run still succeeds.
+
+| | Bellwether's verifier | Manatee Wallet's verifier |
+| --- | --- | --- |
+| Context string | `bellwether:oz-smart-account:v1` | `manatee-wallet/v1` |
+| Key data | `tag ‖ sha256(public_key)`, 33 bytes | `sha256(public_key) ‖ 0x01 ‖ param ‖ role ‖ extra`; the step uses role `0x02` ("hardening") without extra bytes, 35 bytes in all |
+| Parameter set chosen by | the tag stored in the key data | the length of the signature data; the spec says the verifier reads only the first 32 bytes of the key data |
+
+The signature data (`public_key ‖ signature`), the signed digest and pure ML-DSA are the same for both. In the signer package the only addition is an optional context argument to `signDigest`; the key data is built in `packages/walkthrough/src/manatee.ts`.
+
+A `pnpm demo` run on 2026-12-24, fees in stroops:
+
+| Set | Rule added | First payment, fee | Second payment, fee | Second payment, Bellwether's verifier, same run |
+| --- | --- | --- | --- | --- |
+| ML-DSA-44 | [`801d4fe5…`](https://stellar.expert/explorer/testnet/tx/801d4fe501f5eaf27df757d2bc1a7b6f780fc5aecf9e1a2f62413a06c1ebbf0c) | [`baf66e00…`](https://stellar.expert/explorer/testnet/tx/baf66e003b6a89ab9356b5e059612e3aa9cf02cc68e0b9286f026b2ea86d9863), 199,601 | [`4737b561…`](https://stellar.expert/explorer/testnet/tx/4737b56133a6ef0d374295fdffb0a87d9265c73b6cc0cf8a37a50f39bbc85f77), 19,446 | 19,450 |
+| ML-DSA-65 | [`d4af4355…`](https://stellar.expert/explorer/testnet/tx/d4af4355e9e6439cbfe740584ff42862f0f270ca12e65450c893e954e6bcc8ab) | [`9987e824…`](https://stellar.expert/explorer/testnet/tx/9987e824cae7cfccf6cfe463010416b0980d5fbf68deeae6c2c52a1a177f51cc), 203,270 | [`162ebae5…`](https://stellar.expert/explorer/testnet/tx/162ebae56ed65e418e62890de83ecab325a807bcdfc93c3434c8854a9baf1ef8), 23,114 | 23,119 |
+| ML-DSA-87 | [`4d1a8f34…`](https://stellar.expert/explorer/testnet/tx/4d1a8f3425e88b48983c93f8301448800669f04bf0135d66da830887293fdc5a) | [`b2652936…`](https://stellar.expert/explorer/testnet/tx/b26529369faec187f934235c92fa78d4ea1d0ea46e0ca043c78cee3c0d61477c), 208,059 | [`8296ab73…`](https://stellar.expert/explorer/testnet/tx/8296ab730c7dfe415f2c0a040e04345dcd9a6b0d06841bffba6dcec9eaa8d374), 27,905 | 27,910 |
+
+Two attempts with the ML-DSA-65 key were refused in simulation with `__check_auth` enforced, both with `Error(Crypto, InvalidInput)`:
+
+- the signature with one byte changed;
+- a signature made under Bellwether's own context string.
+
+Limits:
+
+- This ran on testnet only.
+- We did not test whether Manatee's wallet app recognises an account or a rule set up this way.
+- The verifier is Manatee's, not ours. We have not reviewed it, and Stellar's guide describes it as community-maintained and unaudited, as far as its authors know.
+
 ## Costs
 
-[`docs/costs.md`](docs/costs.md) holds the tables that `pnpm costs` measured on testnet, with the date and the commit; [`docs/costs.json`](docs/costs.json) holds the same rows for the web page. `pnpm demo` prints the same tables without writing the files. Each row is a 1 XLM transfer out of a smart account; "steady" is the second identical transfer:
+[`docs/costs.md`](docs/costs.md) holds the tables that `pnpm costs` measured on testnet, with the date and the commit; [`docs/costs.json`](docs/costs.json) holds the same rows for the web page. `pnpm demo` prints the same tables without writing the files, followed by three rows for the transfers through Manatee Wallet's verifier in step 8. The files here were measured before step 8 existed and do not have those rows. Each row is a 1 XLM transfer out of a smart account; "steady" is the second identical transfer:
 
 The figures are a dated measurement, not constants: the network's fee and rent rates move. On 2026-12-15 a run of `pnpm demo` printed 23,171 and 11,158 stroops for the ML-DSA-65 and ed25519 steady transfers, 11 more than the 2026-12-14 table for each, because the rent charged for the temporary nonce entry was 1,345 instead of 1,334. The difference between the two modes was unchanged. Expect your own run to differ by small amounts like this.
 
