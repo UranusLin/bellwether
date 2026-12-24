@@ -5,10 +5,11 @@
  * an ed25519 key, add an ML-DSA-65 key in one transaction, pay with the
  * ML-DSA key alone. Step 4 (account B): move to a hybrid rule that needs both
  * keys. Step 5 (account A): retire the ed25519 key. Step 6: account A
- * administers a new asset. Step 7: costs by signing mode.
+ * administers a new asset. Step 7: costs by signing mode. Step 8 (account M):
+ * the same signer through the ML-DSA verifier Manatee Wallet deployed.
  *
  * Every run starts from nothing: new keys, new accounts funded by Friendbot,
- * a new verifier instance. Accounts A, B and C and the issuer set-up use
+ * a new verifier instance. Accounts A, B, C and M and the issuer set-up use
  * separate fee payers and run in parallel; output is printed in step order.
  */
 import { Asset, Keypair, Operation, Address, hash, rpc } from '@stellar/stellar-sdk';
@@ -18,6 +19,7 @@ import { breakdownTable, costNotes, costRows, costTable, scratchAccountC, type C
 import { prepareIssuer, type IssuedAsset, type PreparedAsset } from './issuer.js';
 import { Lane, fundAccount, randomSalt, type NegativeCheck } from './lane.js';
 import { OrderedLog, type Print } from './log.js';
+import { storyM, type StoryM } from './manatee.js';
 import type { Row } from './report.js';
 import { storyA, type StoryA } from './story-a.js';
 import { storyB, type StoryB } from './story-b.js';
@@ -33,6 +35,8 @@ export interface WalkthroughResult {
   readonly verifierWasmHash: string;
   readonly a: StoryA;
   readonly b?: StoryB;
+  /** Undefined in a quick run, and when Manatee Wallet's verifier is not on testnet. */
+  readonly m?: StoryM;
   readonly asset?: IssuedAsset;
   readonly costs?: readonly CostRow[];
   readonly rows: readonly Row[];
@@ -57,6 +61,7 @@ export async function runWalkthrough(
   const s5 = full ? log.section('Step 5. Account A: retire the ed25519 key, so only the ML-DSA key remains') : undefined;
   const s6 = full ? log.section('Step 6. Issuer: account A becomes the admin of a new asset, authorized by ML-DSA') : undefined;
   const s7 = full ? log.section('Step 7. Costs measured in this run') : undefined;
+  const s8 = full ? log.section("Step 8. Interop: the same signer through Manatee Wallet's deployed verifier, on a new account M") : undefined;
 
   const lanes: Lane[] = [];
   try {
@@ -70,6 +75,7 @@ export async function runWalkthrough(
       recipient: Keypair.random(),
       payerB: Keypair.random(),
       payerC: Keypair.random(),
+      payerM: Keypair.random(),
       issuer: Keypair.random(),
       holder: Keypair.random(),
     };
@@ -111,17 +117,21 @@ export async function runWalkthrough(
 
     let taskB: Promise<StoryB> | undefined;
     let taskC: ReturnType<typeof scratchAccountC> | undefined;
+    let taskM: Promise<StoryM | undefined> | undefined;
     if (full) {
       const laneB = new Lane(network, keys.payerB, s4!);
       const laneC = new Lane(network, keys.payerC, s7!);
+      const laneM = new Lane(network, keys.payerM, s8!);
       laneB.upstream = upstream;
       laneC.upstream = upstream;
-      lanes.push(laneB, laneC);
+      laneM.upstream = upstream;
+      lanes.push(laneB, laneC, laneM);
       taskB = storyB(laneB, s4!, { verifier, sac });
       taskC = scratchAccountC(laneC, s7!, { verifier, sac });
+      taskM = storyM(laneM, s8!, { sac });
     }
 
-    const settled = await Promise.allSettled([taskA, taskB, taskC, issuerTask]);
+    const settled = await Promise.allSettled([taskA, taskB, taskC, taskM, issuerTask]);
     const failure = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (failure !== undefined) throw failure.reason;
 
@@ -147,6 +157,7 @@ export async function runWalkthrough(
       verifierWasmHash,
       a,
       b: taskB === undefined ? undefined : await taskB,
+      m: await taskM,
       asset: issuerTask === undefined ? undefined : publicAsset(await issuerTask),
       costs,
       rows: log.rows,

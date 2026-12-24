@@ -27,7 +27,7 @@ export const UNVALIDATED = 'Error(Contract, #3002)';
 export const ML_DSA_INVALID = 'Error(Crypto, InvalidInput)';
 
 /** Deploys an OpenZeppelin v0.8.0 account whose first rule (id 0) holds `signers`, and funds it. */
-export async function createAccount(lane: Lane, label: string, signers: readonly AccountSigner[], sac: string): Promise<string> {
+export async function createAccount(lane: Lane, label: string, signers: readonly AccountSigner[], sac: string, funding = FUNDING_STROOPS): Promise<string> {
   const created = await lane.send(
     `Create account ${label}`,
     Operation.createCustomContract({
@@ -39,7 +39,7 @@ export async function createAccount(lane: Lane, label: string, signers: readonly
   );
   const account = Address.fromScVal(created.returnValue!).toString();
   lane.print(`        account ${label} = ${account}`);
-  await lane.send(`Fund account ${label} with ${units(FUNDING_STROOPS)} XLM`, transfer(sac, lane.payer.publicKey(), account, FUNDING_STROOPS));
+  await lane.send(`Fund account ${label} with ${units(funding)} XLM`, transfer(sac, lane.payer.publicKey(), account, funding));
   return account;
 }
 

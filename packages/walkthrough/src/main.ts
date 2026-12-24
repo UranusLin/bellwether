@@ -35,6 +35,8 @@ try {
   console.log(`  verifier    ${result.verifier}`);
   console.log(`  account A   ${result.a.account}${quick ? '' : ' (ML-DSA-65 key only, after step 5)'}`);
   if (result.b) console.log(`  account B   ${result.b.account} (hybrid rule only)`);
+  if (result.m) console.log(`  account M   ${result.m.account} (keys on Manatee Wallet's verifier)`);
+  else if (!quick) console.log('  account M   none: step 8 was skipped, see above');
   if (result.asset) console.log(`  asset       ${result.asset.code} issued by ${result.asset.issuer} (locked), contract ${result.asset.sac}`);
   console.log(`  refused     ${result.negativeChecks.length} invalid authorizations`);
   console.log('');

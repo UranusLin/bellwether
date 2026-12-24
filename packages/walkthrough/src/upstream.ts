@@ -121,7 +121,8 @@ export async function wasmExists(server: rpc.Server, wasmHashHex: string): Promi
   }
 }
 
-async function contractWasmHash(server: rpc.Server, contract: string): Promise<string | undefined> {
+/** The hash of a contract's code, or undefined if the contract does not exist. */
+export async function contractWasmHash(server: rpc.Server, contract: string): Promise<string | undefined> {
   try {
     return toHex(hash(await withRpcRetry(() => server.getContractWasmByContractId(contract))));
   } catch (e) {
