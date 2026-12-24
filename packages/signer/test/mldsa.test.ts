@@ -106,6 +106,9 @@ describe('input checks', () => {
     expect(() => signDigest(key.secretKey, new Uint8Array(31))).toThrow();
     expect(() => signDigest(key.secretKey, new Uint8Array(33))).toThrow();
   });
+  it('refuses an empty context string', () => {
+    expect(() => signDigest(key.secretKey, digest, new Uint8Array(0))).toThrow('context string must not be empty');
+  });
   it('rejects secret keys of unknown length', () => {
     expect(() => signDigest(new Uint8Array(100), digest)).toThrow();
   });

@@ -114,10 +114,12 @@ export function keyData(publicKey: Uint8Array, set: ParameterSet): Uint8Array {
  *
  * `context` is the ML-DSA context string. Leave it out for the Bellwether
  * verifier; another verifier with the same signature data layout may fix a
- * different one.
+ * different one. An empty context is refused: it would leave the signature
+ * without domain separation.
  */
 export function signDigest(secretKey: Uint8Array, digest: Uint8Array, context: Uint8Array = MLDSA_CONTEXT): Uint8Array {
   if (digest.length !== DIGEST_LENGTH) throw new Error('digest must be 32 bytes');
+  if (context.length === 0) throw new Error('the ML-DSA context string must not be empty');
   const dsa = impl(parameterSetOfSecretKey(secretKey));
   const publicKey = dsa.getPublicKey(secretKey);
   const signature = dsa.sign(digest, secretKey, { context });
