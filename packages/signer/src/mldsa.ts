@@ -111,12 +111,16 @@ export function keyData(publicKey: Uint8Array, set: ParameterSet): Uint8Array {
  *
  * Signing is hedged (fresh randomness per signature, the FIPS 204 default),
  * so two signatures over the same digest differ.
+ *
+ * `context` is the ML-DSA context string. Leave it out for the Bellwether
+ * verifier; another verifier with the same signature data layout may fix a
+ * different one.
  */
-export function signDigest(secretKey: Uint8Array, digest: Uint8Array): Uint8Array {
+export function signDigest(secretKey: Uint8Array, digest: Uint8Array, context: Uint8Array = MLDSA_CONTEXT): Uint8Array {
   if (digest.length !== DIGEST_LENGTH) throw new Error('digest must be 32 bytes');
   const dsa = impl(parameterSetOfSecretKey(secretKey));
   const publicKey = dsa.getPublicKey(secretKey);
-  const signature = dsa.sign(digest, secretKey, { context: MLDSA_CONTEXT });
+  const signature = dsa.sign(digest, secretKey, { context });
   return concatBytes(publicKey, signature);
 }
 

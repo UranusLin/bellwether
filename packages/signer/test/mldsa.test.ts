@@ -63,6 +63,17 @@ describe.each(PARAMETER_SETS)('ML-DSA-%i', (set) => {
     expect(dsa.internal.verify(signature, digest, key.publicKey)).toBe(false);
   });
 
+  it('signs under another context string when given one, and only under that one', () => {
+    const context = new TextEncoder().encode('another-verifier/v1');
+    const sigData = signDigest(key.secretKey, digest, context);
+    expect(sigData.length).toBe(EXPECTED[set].sigData);
+    expect(sigData.subarray(0, EXPECTED[set].publicKey)).toEqual(key.publicKey);
+    const signature = sigData.subarray(EXPECTED[set].publicKey);
+    expect(NOBLE[set].verify(signature, digest, key.publicKey, { context })).toBe(true);
+    expect(NOBLE[set].verify(signature, digest, key.publicKey, { context: MLDSA_CONTEXT })).toBe(false);
+    expect(verifySigData(keyData(key.publicKey, set), digest, sigData)).toBe(false);
+  });
+
   it('round-trips through verifySigData, and fails it after a one-byte change', () => {
     const kd = keyData(key.publicKey, set);
     const sigData = signDigest(key.secretKey, digest);
