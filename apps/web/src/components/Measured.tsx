@@ -20,7 +20,7 @@ export function Measured() {
         Measured by the command-line walkthrough
       </h2>
       <p className="measured-lede">
-        Two more parts of the story run in <code>pnpm demo</code>, not on this page. The numbers below were not produced by this page. They are
+        Three more parts of the story run in <code>pnpm demo</code>, not on this page: the cost tables, the issuer scenario and a payment through Manatee Wallet’s verifier. The numbers below were not produced by this page. They are
         what <code>pnpm costs</code> measured on Stellar testnet on {COSTS.date} (UTC)
         {COSTS.commit === null ? ', at an unknown commit' : <>, at commit <code>{COSTS.commit.slice(0, 7)}</code></>}, and wrote to{' '}
         <code>docs/costs.md</code> and <code>docs/costs.json</code>; the page is built from that file.
